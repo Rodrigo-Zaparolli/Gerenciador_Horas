@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "version": "84",
+  "status": "released",
+  "changes": [
+    "Comentario: percentuais compactos e mais espaco para editar; contato sem rotulo duplicado e imagem original sem reducao automatica.",
+    "Alertas: comentario confirmado atualiza a central sem recarregar.",
+    "Fila: fecha o E-Desk ao encerrar o lote e mostra um unico resultado final.",
+    "Apontamentos: descarte da execucao sem concluir; editor no formato da conferencia.",
+    "Horas: diagnostico identifica o trabalho e a etapa da falha. A causa da interrupcao do lote maior ainda nao foi comprovada.",
+    "Requer atualizar e reiniciar a integracao v84."
+  ]
+}

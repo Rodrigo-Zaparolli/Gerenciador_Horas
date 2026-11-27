@@ -1,0 +1,7 @@
+{
+  "changes": [
+    "ADV: confirma Sim depois de Salvar e verifica o trabalho criado no E-Desk.",
+    "A automação para quando a confirmação não aparece ou é ambígua, sem repetir Salvar.",
+    "Requer atualizar e reiniciar a integração local v74. Mantém os demais recursos."
+  ]
+}

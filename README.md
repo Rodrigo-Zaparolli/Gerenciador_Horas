@@ -1,5 +1,8 @@
 # ⏱️ Gerenciador de Horas e Projetos
 
+> Este reposit?rio cont?m a vers?o **web** do Gerenciador de Horas. O sistema execut?vel ? mantido separadamente.
+> C?digo, testes e integra??o local est?o inclu?dos; credenciais, perfis de navegador, backups e bin?rios gerados ficam fora do Git.
+
 Sistema desenvolvido para **gerenciamento de projetos, controle de horas, tarefas e acompanhamento de serviços**, com foco em organização, produtividade e acompanhamento das atividades realizadas.
 
 O projeto está sendo desenvolvido em **Flutter e Dart**, utilizando **Firebase Authentication e Cloud Firestore** para autenticação e persistência dos dados.
@@ -170,6 +173,10 @@ Responsável pelo processo de autenticação dos usuários.
 
 Utilizado para persistência dos dados da aplicação, incluindo informações relacionadas aos usuários, projetos, trabalhos e registros de horas.
 
+### Firebase Storage
+
+Os anexos no Storage são habilitados com `--dart-define=PROJECT_STORAGE_ENABLED=true`, após configurar o bucket e publicar `storage.rules`. Sem essa opção, use links compartilhados para arquivos e pastas. A prévia Excel também funciona selecionando uma planilha XLSX no navegador, sem precisar de armazenamento na nuvem ou Python.
+
 > As configurações específicas do Firebase não devem ser expostas publicamente. Antes de executar o projeto, é necessário configurar o ambiente Firebase correspondente.
 
 ---
@@ -272,6 +279,64 @@ flutter build windows
 Os arquivos gerados podem ser encontrados na estrutura de build do Flutter.
 
 O projeto também possui uma pasta `installer`, utilizada durante o processo de preparação do instalador para Windows.
+
+---
+
+## 🌐 Executando na Web
+
+A versão web, os serviços opcionais e o comando para abrir o pacote pronto estão documentados em [WEB.md](WEB.md).
+
+Para iniciar a aplicação em um navegador durante o desenvolvimento:
+
+```bash
+flutter run -d chrome
+```
+
+Para gerar os arquivos de produção:
+
+```bash
+flutter build web --release
+```
+
+Os arquivos gerados ficam em `build/web`. A configuração publica arquivos estáticos no Firebase Hosting; as regras do Storage podem ser publicadas separadamente com `--only storage`. As chamadas E-Desk usam o endereço configurado em `EDESK_API_URL`.
+
+### Publicação sem faturamento
+
+A compilação padrão usa login e Firestore sem habilitar uploads ou um servidor E-Desk. Os serviços do Firebase permanecem sujeitos às cotas e à configuração do projeto.
+
+```bash
+flutter build web --release
+firebase deploy --only hosting --project gerenciador-horas
+```
+
+Na compilação padrão, é possível informar links externos compartilhados para arquivos e pastas e gerar a prévia de Excel selecionando um arquivo XLSX local. Anexos persistentes exigem um Storage configurado; a automação E-Desk exige um backend configurado. O código não ativa serviços ou faturamento automaticamente.
+
+O deploy do Hosting não publica o serviço Cloud Run e não requer o Google Cloud CLI.
+
+### Automação E-Desk no navegador
+
+A versão web pode conectar-se ao backend existente em `cloud_run/main.py`.
+Após disponibilizar esse servidor, informe sua URL base na execução ou compilação:
+
+```bash
+flutter run -d chrome --dart-define=EDESK_API_URL=https://seu-servidor.example.com
+flutter build web --release --dart-define=EDESK_API_URL=https://seu-servidor.example.com
+```
+
+O cliente envia o token do usuário autenticado no Firebase e chama as rotas
+`/api/edesk/comentarios`, `/api/edesk/fases` e `/api/edesk/horas`. O servidor deve
+conseguir validar tokens do projeto Firebase e executar os scripts com Playwright.
+Configure `EDESK_API_ORIGINS` no servidor com a origem do site se utilizar outro
+domínio; as origens do Firebase Hosting deste projeto e localhost já são aceitas.
+HTTPS é obrigatório para servidores remotos. HTTP é permitido apenas em
+`localhost` e `127.0.0.1` para desenvolvimento.
+
+Sem `EDESK_API_URL`, a automação informa que o servidor precisa ser configurado;
+as demais funcionalidades continuam usando Firebase. O navegador não executa
+Python nem abre caminhos locais do Windows: use links compartilhados para
+pastas e planilhas. O aviso de atualização do instalador Windows é desativado
+na web. Os arquivos compilados ficam em `build/web` e devem ser servidos por HTTP
+ou HTTPS, sem abrir `index.html` diretamente pelo explorador de arquivos.
 
 ---
 
@@ -427,7 +492,7 @@ Estudante de **Análise e Desenvolvimento de Sistemas**, com interesse em desenv
 ### 🌐 Links
 
 * GitHub: [Rodrigo-Zaparolli](https://github.com/Rodrigo-Zaparolli)
-* Projeto: [Gerenciador_Horas](https://github.com/Rodrigo-Zaparolli/Gerenciador_Horas)
+* Projeto web: [Gerenciador_Horas_Web](https://github.com/Rodrigo-Zaparolli/Gerenciador_Horas_Web)
 
 ---
 

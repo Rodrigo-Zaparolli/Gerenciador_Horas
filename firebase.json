@@ -1,1 +1,416 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"gerenciador-horas","appId":"1:318491809401:android:4f4c2a1a49bd4136fe66a8","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"gerenciador-horas","configurations":{"android":"1:318491809401:android:4f4c2a1a49bd4136fe66a8","ios":"1:318491809401:ios:d57e7119e9b3af35fe66a8","macos":"1:318491809401:ios:d57e7119e9b3af35fe66a8","web":"1:318491809401:web:6e512fe183f7a4f4fe66a8","windows":"1:318491809401:web:f6ba337970e0fe62fe66a8"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "gerenciador-horas",
+          "appId": "1:318491809401:android:4f4c2a1a49bd4136fe66a8",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "gerenciador-horas",
+          "configurations": {
+            "android": "1:318491809401:android:4f4c2a1a49bd4136fe66a8",
+            "ios": "1:318491809401:ios:d57e7119e9b3af35fe66a8",
+            "macos": "1:318491809401:ios:d57e7119e9b3af35fe66a8",
+            "web": "1:318491809401:web:6e512fe183f7a4f4fe66a8",
+            "windows": "1:318491809401:web:f6ba337970e0fe62fe66a8"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "hosting": {
+    "public": "build/personal-hosting",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "headers": [
+      {
+        "source": "/downloads/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(html|js|json)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/piloto/**",
+        "destination": "/piloto/index.html"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "redirects": [
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v2.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v1.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/abertura-local-excel-v2-windows.zip",
+        "destination": "/downloads/abertura-local-windows.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/abertura-local-excel-v3-windows.zip",
+        "destination": "/downloads/abertura-local-windows.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/abertura-local-excel-windows.zip",
+        "destination": "/downloads/abertura-local-windows.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/edesk-extensao-1.0.1.zip",
+        "destination": "/downloads/edesk-extensao-1.0.3.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/edesk-extensao-1.0.2.zip",
+        "destination": "/downloads/edesk-extensao-1.0.3.zip",
+        "type": 301
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v36.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v37.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v38.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v39.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v40.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v41.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v42.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v43.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v44.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v45.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v46.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v47.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v48.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v49.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v50.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v51.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v52.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v53.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-47.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-48.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-49.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-50.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-51.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-52.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-53.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v36.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v37.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v38.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v39.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v40.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v41.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v42.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v43.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v44.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v45.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v46.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v47.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v48.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v49.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v50.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v51.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v52.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v53.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v54.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-54.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v54.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v55.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-55.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v55.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v56.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-56.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v56.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v57.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-57.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v57.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v58.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v58.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-58.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/integracao-edesk-completa-windows-v59.zip",
+        "destination": "/downloads/integracao-edesk-completa-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/abertura-local-windows-v59.zip",
+        "destination": "/downloads/abertura-local-windows-v60.zip",
+        "type": 302
+      },
+      {
+        "source": "/downloads/atualizacao-integracao-completa-59.zip",
+        "destination": "/downloads/atualizacao-integracao-completa-60.zip",
+        "type": 302
+      }
+    ]
+  }
+}

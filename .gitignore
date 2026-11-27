@@ -32,6 +32,34 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/.edesk-local/
+/.firebase/
+/logs/
+/screenshots/
+/edesk_bot/logs/
+/edesk_bot/screenshots/
+/edesk_bot/debug/
+/edesk_bot/grid_debug.html
+**/__pycache__/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*service-account*.json
+*service_account*.json
+
+# Local runtimes and private browser sessions (not application source).
+/.venv/
+/python/
+/perfil/
+/perfil_comentario/
+/edesk_bot/perfil/
+/web/downloads/*.zip
 
 # Symbolication related
 app.*.symbols
@@ -46,3 +74,5 @@ app.*.map.json
 
 # Instaladores gerados pelo Inno Setup
 installer/*.exe
+installer/Output/
+/build_windows_verbose.txt

@@ -3,5 +3,8 @@
     "editor.guides.highlightActiveIndentation": false,
     "editor.guides.indentation": false,
     "editor.stickyScroll.enabled": false,
-    "C_Cpp.errorSquiggles": "enabled"
+    "C_Cpp.errorSquiggles": "enabled",
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "cmake.configureOnOpen": false,
+    "cmake.configureOnEdit": false
 }

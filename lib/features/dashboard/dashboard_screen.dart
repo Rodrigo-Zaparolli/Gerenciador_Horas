@@ -1,21 +1,51 @@
+import '../../domain/models/dashboard_alert_preferences.dart';
+import '../../data/services/dashboard_alert_preferences_store.dart';
+import 'dialogs/dashboard_alert_preferences_dialog.dart';
+import 'dialogs/external_comment_date_dialog.dart';
+import '../reminders/personal_reminders.dart';
+import 'dialogs/stop_timer_review_dialog.dart';
+import '../edesk/internal_ns_dialog.dart';
+import '../projects/widgets/project_toolbar_actions.dart';
+import '../comment_queue/comment_queue_dialog.dart';
+import '../../core/platform/jarvis_launch.dart';
+import '../jarvis/jarvis_request.dart';
+import '../jarvis/jarvis_review.dart';
+import '../project_emails/project_email_modal.dart';
+import 'package:gerenciador_horas/shared/widgets/recovery_error.dart';
+import 'package:gerenciador_horas/domain/models/work_duration.dart';
+import 'package:gerenciador_horas/core/platform/local_user_state.dart';
+import 'package:gerenciador_horas/core/theme/app_visuals.dart';
+import 'package:gerenciador_horas/core/theme/app_appearance.dart';
+import 'package:gerenciador_horas/core/theme/app_palette.dart';
+import 'package:gerenciador_horas/data/services/project_update_service.dart';
+import 'package:gerenciador_horas/data/services/project_status_update.dart';
+import '../projects/dialogs/project_archive_dialog.dart';
+import 'widgets/dashboard_alerts_modal.dart';
+import '../../core/config/pilot_feature_access.dart';
+import '../edesk/work_audit_dialog.dart';
+import '../edesk/received_work_dialog.dart';
+import '../../domain/models/deadline_alert.dart';
+import 'comentario/comentario_modal.dart';
+import 'package:gerenciador_horas/core/platform/timer_session_storage.dart';
+import 'package:gerenciador_horas/domain/models/timer_session.dart';
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import 'package:gerenciador_horas/core/theme/cores_app.dart';
 import 'package:gerenciador_horas/data/services/firebase_service.dart';
 import 'package:gerenciador_horas/data/services/time_log_store.dart';
 import 'package:gerenciador_horas/domain/models/dashboard_models.dart';
+import 'package:gerenciador_horas/features/dashboard/dashboard_filters.dart';
 import 'package:gerenciador_horas/domain/models/project_model.dart';
 import 'package:gerenciador_horas/domain/models/work_format_model.dart';
 
-import 'package:gerenciador_horas/features/dashboard/widgets/central_alertas_widget.dart';
+import 'widgets/dashboard_alerts_strip.dart';
 import 'package:gerenciador_horas/features/dashboard/widgets/controle_projetos_widget.dart';
 import 'package:gerenciador_horas/features/dashboard/widgets/grafico_horas_widget.dart';
+import 'widgets/monthly_hours_chart.dart';
 import 'package:gerenciador_horas/features/dashboard/widgets/progresso_projeto_widget.dart';
 import 'package:gerenciador_horas/features/dashboard/widgets/tabela_projetos_widget.dart';
 
@@ -24,6 +54,7 @@ import 'package:gerenciador_horas/shared/widgets/cabecalho.dart';
 
 class DashboardScreen extends StatefulWidget {
   final int selectedIndex;
+  final int entryVersion;
   final ValueChanged<int> onSelectTab;
   final List<WorkFormat> workFormats;
   final ValueChanged<ProjectModel>? onProjectCompleted;
@@ -32,6 +63,7 @@ class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.selectedIndex,
+    this.entryVersion = 0,
     required this.onSelectTab,
     required this.workFormats,
     required this.timeLogStore,
@@ -43,33 +75,220 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  Future<void> _handleJarvisLaunch() async {
+    if (!mounted || !hasJarvisRequest()) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final raw = takeJarvisRequest();
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) return;
+    bool accountCurrent() =>
+        mounted && FirebaseAuth.instance.currentUser?.uid == owner;
+    try {
+      final request = JarvisRequest.parse(raw);
+      await reviewJarvisRequest(context, request,
+          projects: _projects,
+          accountCurrent: accountCurrent,
+          saveHours: (project, log) async {
+            if (!accountCurrent()) throw StateError('A conta mudou.');
+            final id = await widget.timeLogStore
+                .addFirebaseLog(project.id, log)
+                .timeout(const Duration(seconds: 30));
+            if (!accountCurrent()) throw StateError('A conta mudou.');
+            log.id = id;
+            widget.timeLogStore.add(log);
+          },
+          openComment: (project, text) =>
+              ComentarioModal.show(context, project, initialText: text),
+          openEmail: (project) => ProjectEmailModal.show(context, project));
+    } catch (_) {
+      if (!mounted) return;
+      if (accountCurrent())
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Não foi possível preparar o pedido do JARVIS. Confira se ele é recente e se o projeto está disponível na sua conta.')));
+    }
+  }
+
+  final DashboardFilters _filters = DashboardFilters();
+  String? _filterOwner;
+  String _lastFilterState = '';
+  Map<String, dynamic> get _personalFilters => _filters.toJson();
+  void _restorePersonalFilters() {
+    _filterOwner = FirebaseAuth.instance.currentUser?.uid;
+    final filters = LocalUserState.read(_filterOwner, 'filters.dashboard');
+    if (filters == null) return;
+    _filters.restore(filters, _statusList);
+    _lastFilterState = jsonEncode(_personalFilters);
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_filterOwner == null ||
+        FirebaseAuth.instance.currentUser?.uid != _filterOwner) return;
+    final encoded = jsonEncode(_personalFilters);
+    if (encoded == _lastFilterState) return;
+    _lastFilterState = encoded;
+    LocalUserState.write(_filterOwner, 'filters.dashboard', _personalFilters);
+  }
+
+  void _clearPersonalFilters() => setState(_filters.clear);
+
+  StreamSubscription<({String uid, String projectId})>? _commentPublications;
+  int _updateCheckGeneration = 0;
+  final Set<String> _updatingProjectStatuses = {};
+  bool _updateDialogOpen = false;
+  final _alertsKey = GlobalKey();
+  List<PendingProjectUpdate> _pendingCommentAlerts = [];
+  bool _commentAlertsUnavailable = false;
+  DashboardAlertPreferences _alertPreferences = const DashboardAlertPreferences();
+  Future<void> _alertPreferencesReady = Future.value();
+  bool _alertPreferencesLoaded = false;
+  int _alertPreferencesRevision = 0;
+
+  Future<void> _restoreAlertPreferences() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) { _alertPreferencesLoaded = true; return; }
+    final store = DashboardAlertPreferencesStore(uid);
+    _alertPreferences = store.readLocal();
+    final revision = _alertPreferencesRevision;
+    final saved = await store.load();
+    if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid ||
+        revision != _alertPreferencesRevision) return;
+    store.cache(saved);
+    setState(() { _alertPreferences = saved; _alertPreferencesLoaded = true; });
+  }
+
+  Future<void> _configureAlerts() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final selected = await DashboardAlertPreferencesDialog.show(context, _alertPreferences);
+    if (selected == null || !mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+    _alertPreferencesRevision++;
+    _updateCheckGeneration++;
+    setState(() {
+      _alertPreferences = selected;
+      _alertPreferencesLoaded = true;
+      if (!selected.comments) { _pendingCommentAlerts = []; _commentAlertsUnavailable = false; }
+    });
+    try {
+      final synced = await DashboardAlertPreferencesStore(uid).save(selected);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      if (!synced) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Preferência salva neste navegador. Não foi possível sincronizar com sua conta agora.')));
+    } catch (_) {
+      if (mounted && FirebaseAuth.instance.currentUser?.uid == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não foi possível salvar as preferências de alertas.')));
+      }
+    }
+    if (mounted && FirebaseAuth.instance.currentUser?.uid == uid && selected.active) {
+      unawaited(_checkPendingCommentUpdates(openDialog: false));
+    }
+  }
+
+
+  Future<void> _checkPendingCommentUpdates({bool showEmpty = false, bool openDialog = true}) async {
+    await _alertPreferencesReady;
+    if (!mounted || !_alertPreferences.active) return;
+    final preferences = _alertPreferences;
+    final generation = ++_updateCheckGeneration;
+    bool opened = false;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || widget.selectedIndex != 0 || _updateDialogOpen) return;
+    try {
+      final deadlines = DeadlineAlert.collect(_projects, DateTime.now())
+          .where((e) => preferences.allowsDeadline(e.differenceDays)).toList();
+      List<PendingProjectUpdate> pending = [];
+      bool updatesUnavailable = false;
+      try {
+        if (preferences.comments) {
+          pending = await ProjectUpdateService(uid).pending(_projects, DateTime.now());
+        }
+      } catch (error) {
+        updatesUnavailable = true;
+        debugPrint('Erro ao verificar prazos de comentarios: $error');
+      }
+      if (mounted && generation == _updateCheckGeneration &&
+          FirebaseAuth.instance.currentUser?.uid == uid) {
+        setState(() {
+          _pendingCommentAlerts = pending;
+          _commentAlertsUnavailable = updatesUnavailable;
+        });
+      }
+      if (!openDialog) return;
+      if (!mounted ||
+          generation != _updateCheckGeneration ||
+          widget.selectedIndex != 0 ||
+          FirebaseAuth.instance.currentUser?.uid != uid ||
+          (!showEmpty && pending.isEmpty && deadlines.isEmpty) ||
+          _updateDialogOpen) {
+        return;
+      }
+      if (ModalRoute.of(context)?.isCurrent == false) {
+        final reminders = PersonalReminderScope.of(context);
+        if (reminders?.opened == true) {
+          await reminders!.whenClosed;
+          if (mounted &&
+              generation == _updateCheckGeneration &&
+              widget.selectedIndex == 0 &&
+              FirebaseAuth.instance.currentUser?.uid == uid) {
+            unawaited(_checkPendingCommentUpdates(showEmpty: showEmpty));
+          }
+        }
+        return;
+      }
+      _updateDialogOpen = true;
+      opened = true;
+      final action = await DashboardAlertsModal.show(
+          context, deadlines, pending,
+          updatesUnavailable: updatesUnavailable, preferences: preferences);
+      if (!mounted ||
+          widget.selectedIndex != 0 ||
+          FirebaseAuth.instance.currentUser?.uid != uid) {
+        return;
+      }
+      if (action == 'requests') {
+        widget.onSelectTab(7);
+      } else if (action != null && action.startsWith('external:')) {
+        final saved = await ExternalCommentDateDialog.show(context, action.substring('external:'.length));
+        if (saved == true && mounted) {
+          _updateDialogOpen = false;
+          await _checkPendingCommentUpdates(openDialog: false);
+        }
+      } else if (action != null && action.startsWith('comment:')) {
+        final id = action.substring('comment:'.length);
+        final project =
+            pending.firstWhere((entry) => entry.project.id == id).project;
+        ComentarioModal.show(context, project);
+      } else if (action == 'alerts') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _alertsKey.currentContext;
+          if (mounted && widget.selectedIndex == 0 && target != null) {
+            Scrollable.ensureVisible(target,
+                duration: const Duration(milliseconds: 250));
+          }
+        });
+      }
+    } catch (error) {
+      debugPrint('Erro ao verificar prazos de comentarios: $error');
+    } finally {
+      if (opened) _updateDialogOpen = false;
+    }
+  }
+
   // ============================================================
   // ESTADO DO DASHBOARD
   // ============================================================
 
-  bool _onlyActive = true;
-  bool _agrupar = true;
-  bool _ordenarPrioridade = false;
-  String _searchQuery = '';
 
   // ============================================================
   // FOTO DE PERFIL
   // ============================================================
 
-  ImageProvider? _fotoPerfilProvider;
-  bool _carregandoFoto = true;
-
   // ============================================================
   // FILTROS
   // ============================================================
 
-  String? _tipoServicoSelecionado;
-  String _filtroProjetos = '';
-  DateTime? _dataInicioFiltro;
-  DateTime? _dataFimFiltro;
-  String? _statusFiltroDashboard;
-  bool _filtroApenasAtivos = true;
-  bool _filtroTodosProjetos = false;
 
   // ============================================================
   // PROJETOS
@@ -91,7 +310,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // FILTROS AVANÇADOS
   // ============================================================
 
-  final FilterOptions _filterOptions = FilterOptions();
 
   String? _selectedTargetId;
 
@@ -108,6 +326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // ============================================================
 
   List<ProjectModel> _projects = [];
+  int? _completedProjectCount;
   List<WorkFormat> _workFormatsFirebase = [];
 
   final FirebaseService _firebaseService = FirebaseService();
@@ -142,6 +361,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   TimerState _timerState = TimerState.stopped;
 
   Timer? _timer;
+  bool _timerRestored = false;
+  bool _stoppingTimer = false;
   int _secondsElapsed = 0;
 
   // ============================================================
@@ -151,26 +372,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   InputDecoration _inputDecoration(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(
+      labelStyle: TextStyle(
         color: CoresApp.textoSecundario,
       ),
       filled: true,
       fillColor: CoresDashboard.fundoSecundario,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(
+        borderSide: BorderSide(
           color: CoresApp.borda,
         ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(
+        borderSide: BorderSide(
           color: CoresApp.borda,
         ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(
+        borderSide: BorderSide(
           color: CoresApp.primaria,
           width: 1.5,
         ),
@@ -254,96 +475,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
 
-    _carregarFotoDoFirestore();
-    _loadDataFromFirebase(showLoader: true);
+    _commentPublications = ProjectUpdateService.publications.listen((event) {
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != event.uid) return;
+      _updateCheckGeneration++; // Discard a pending read of older comment dates.
+      setState(() => _pendingCommentAlerts.removeWhere((alert) => alert.project.id.trim() == event.projectId));
+    });
+    _alertPreferencesReady = _restoreAlertPreferences();
+    _restorePersonalFilters();
+    widget.timeLogStore.addListener(_onTimeLogsChanged);
+
+    _loadDataFromFirebase(
+            showLoader: true, checkCommentUpdates: !hasJarvisRequest())
+        .then((_) => _handleJarvisLaunch());
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.timeLogStore != widget.timeLogStore) {
+      oldWidget.timeLogStore.removeListener(_onTimeLogsChanged);
+      widget.timeLogStore.addListener(_onTimeLogsChanged);
+    }
+    if (widget.selectedIndex == 0 &&
+        (oldWidget.selectedIndex != 0 ||
+            oldWidget.entryVersion != widget.entryVersion)) {
+      _loadDataFromFirebase(checkCommentUpdates: true);
+    }
+  }
+
+  void _onTimeLogsChanged() {
+    if (mounted && context.mounted) setState(() {});
   }
 
   // ============================================================
   // FOTO DE PERFIL
   // ============================================================
-
-  Future<void> _carregarFotoDoFirestore() async {
-    try {
-      final User? user = FirebaseAuth.instance.currentUser;
-
-      if (user != null) {
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-
-        if (doc.exists && doc.data()?['photoBase64'] != null) {
-          final String base64Str = doc.data()!['photoBase64'];
-          final bytes = base64Decode(base64Str);
-
-          if (mounted) {
-            setState(() {
-              _fotoPerfilProvider = MemoryImage(bytes);
-            });
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Erro ao carregar foto: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _carregandoFoto = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _alterarFotoPerfil() async {
-    final ImagePicker picker = ImagePicker();
-
-    final XFile? image = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 300,
-      maxHeight: 300,
-      imageQuality: 70,
-    );
-
-    if (image == null) {
-      return;
-    }
-
-    try {
-      final User? user = FirebaseAuth.instance.currentUser;
-
-      if (user != null) {
-        final bytes = await image.readAsBytes();
-        final String base64Image = base64Encode(bytes);
-
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set(
-          {
-            'photoBase64': base64Image,
-          },
-          SetOptions(merge: true),
-        );
-
-        if (mounted) {
-          setState(() {
-            _fotoPerfilProvider = MemoryImage(bytes);
-          });
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Foto alterada com sucesso!'),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao alterar foto: $e'),
-          ),
-        );
-      }
-    }
-  }
 
   // ============================================================
   // DISPOSE
@@ -352,6 +518,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _commentPublications?.cancel();
+    widget.timeLogStore.removeListener(_onTimeLogsChanged);
 
     _verticalTableScroll.dispose();
     _horizontalTableScroll.dispose();
@@ -365,7 +533,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadDataFromFirebase({
     bool showLoader = false,
+    bool checkCommentUpdates = false,
   }) async {
+    final visit = widget.entryVersion;
     if (showLoader) {
       setState(() {
         _isLoadingProjects = true;
@@ -376,6 +546,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final results = await Future.wait([
         _firebaseService.getProjects(),
         _firebaseService.getWorkFormats(),
+        _firebaseService
+            .getCompletedProjectCount()
+            .then<int?>((count) => count)
+            .catchError((_) => null),
       ]);
 
       final loadedProjects = results[0] as List<ProjectModel>;
@@ -388,12 +562,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       await widget.timeLogStore.startListeningToProjects(projectIds);
 
-      if (!mounted) {
+      if (!mounted || !context.mounted) {
         return;
       }
 
       setState(() {
         _projects = loadedProjects;
+        _completedProjectCount = results[2] as int?;
         _workFormatsFirebase = loadedWorkFormats;
         _isLoadingProjects = false;
 
@@ -401,8 +576,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _selectedTargetId = _projects.first.id;
         }
       });
+      _restoreTimerSession();
+      if (checkCommentUpdates && visit == widget.entryVersion) {
+        unawaited(_checkPendingCommentUpdates());
+      }
     } catch (e) {
-      if (!mounted) {
+      if (!mounted || !context.mounted) {
         return;
       }
 
@@ -412,7 +591,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar dados do Firebase: $e'),
+          content: Text(recoveryError(e, operation: 'carregar os projetos')),
+          action: SnackBarAction(
+              label: 'Tentar novamente',
+              onPressed: () => _loadDataFromFirebase(showLoader: true)),
           backgroundColor: CoresApp.erro,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
@@ -504,13 +686,57 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ///
   /// A contagem continua baseada em DateTime, preservando o comportamento
   /// original e evitando acumular o período em que o trabalho ficou pausado.
+  void _saveTimerSession() {
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null) return;
+    final target = _activeTimerTargetId;
+    final started = _activeStartTime;
+    writeTimerSession(
+        userId,
+        target == null || started == null
+            ? null
+            : TimerSession(
+                targetId: target,
+                startedAt: started,
+                segmentStartedAt: _segmentStartTime,
+                accumulatedSeconds: _accumulatedWorkedSeconds,
+              ));
+  }
+
+  void _restoreTimerSession() {
+    if (_timerRestored) return;
+    _timerRestored = true;
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null) return;
+    final session = readTimerSession(userId);
+    if (session == null) return;
+    final project = _findProjectByTargetId(session.targetId);
+    if (project == null ||
+        (session.targetId.contains('_') &&
+            _findTaskByTargetId(session.targetId, project) == null)) {
+      writeTimerSession(userId, null);
+      return;
+    }
+    setState(() {
+      _activeTimerTargetId = session.targetId;
+      _selectedTargetId = session.targetId;
+      _activeStartTime = session.startedAt;
+      _segmentStartTime = session.segmentStartedAt;
+      _accumulatedWorkedSeconds = session.accumulatedSeconds;
+      _secondsElapsed = session.elapsedSeconds(DateTime.now());
+      _timerState = session.running ? TimerState.running : TimerState.paused;
+    });
+    if (session.running) _startTimerTicker();
+  }
+
   void _startTimerTicker() {
+    _saveTimerSession();
     _timer?.cancel();
 
     _timer = Timer.periodic(
       const Duration(seconds: 1),
       (timer) {
-        if (!mounted) {
+        if (!mounted || !context.mounted) {
           timer.cancel();
           return;
         }
@@ -530,14 +756,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _startTimer(String targetId) {
+  Future<void> _startTimer(String targetId) async {
+    if (_stoppingTimer) return;
     // ----------------------------------------------------------
     // NOVO TRABALHO
     // ----------------------------------------------------------
 
     if (_activeTimerTargetId != targetId) {
       if (_activeTimerTargetId != null) {
-        unawaited(_stopTimer());
+        await _stopTimer();
+        if (!mounted || _activeTimerTargetId != null) return;
       }
 
       final now = DateTime.now();
@@ -661,6 +889,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _timer = null;
 
     _timerState = TimerState.paused;
+    _saveTimerSession();
 
     final targetId = _activeTimerTargetId!;
 
@@ -682,151 +911,134 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // FINALIZAR CRONÔMETRO
   // ============================================================
 
+  Future<void> _discardTimer() async {
+    if (_stoppingTimer || _activeTimerTargetId == null) return;
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    final target = _activeTimerTargetId;
+    if (owner == null) return;
+    _stoppingTimer = true;
+    try {
+      final discard = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+        title: const Text('Excluir apontamento em andamento?'),
+        content: const Text('O tempo desta execucao sera descartado sem salvar ou concluir a etapa. Apontamentos ja salvos serao mantidos.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),
+        ],
+      ));
+      if (discard != true || !mounted || FirebaseAuth.instance.currentUser?.uid != owner || _activeTimerTargetId != target) return;
+      _timer?.cancel();
+      _timer = null;
+      setState(() {
+        _timerState = TimerState.stopped;
+        _activeTimerTargetId = null;
+        _activeStartTime = null;
+        _segmentStartTime = null;
+        _accumulatedWorkedSeconds = 0;
+        _secondsElapsed = 0;
+        _showPostStopButton = false;
+      });
+      _saveTimerSession();
+      // Discard only the transient execution. Do not register hours or complete a task.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Apontamento em andamento descartado.')));
+    } finally { _stoppingTimer = false; }
+  }
+
   Future<void> _stopTimer() async {
-    _timer?.cancel();
-    _timer = null;
-
-    if (_activeTimerTargetId != null) {
-      final targetId = _activeTimerTargetId!;
-      final endTime = DateTime.now();
-
-      final startTime = _activeStartTime ?? endTime;
-
-      // --------------------------------------------------------
-      // CALCULAR O TEMPO REALMENTE TRABALHADO
-      // --------------------------------------------------------
-
-      int totalSeconds = _accumulatedWorkedSeconds;
-
-      // Se ainda estava trabalhando, fecha o último segmento.
-      //
-      // Se estava pausado, _segmentStartTime é null e nenhum
-      // segundo do período pausado será contabilizado.
-      if (_timerState == TimerState.running && _segmentStartTime != null) {
-        final currentSegmentSeconds =
-            endTime.difference(_segmentStartTime!).inSeconds;
-
-        if (currentSegmentSeconds > 0) {
-          totalSeconds += currentSegmentSeconds;
-        }
+    if (_stoppingTimer || _activeTimerTargetId == null) return;
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) return;
+    final target = _activeTimerTargetId!;
+    bool authorized() =>
+        mounted &&
+        FirebaseAuth.instance.currentUser?.uid == owner &&
+        _activeTimerTargetId == target;
+    _stoppingTimer = true;
+    try {
+      final ended = DateTime.now();
+      final started = _activeStartTime ?? ended;
+      final wasRunning = _timerState == TimerState.running;
+      var seconds = _accumulatedWorkedSeconds;
+      if (wasRunning && _segmentStartTime != null) {
+        final segment = ended.difference(_segmentStartTime!).inSeconds;
+        if (segment > 0) seconds += segment;
       }
-
-      // Segurança para impedir valores negativos.
-      if (totalSeconds < 0) {
-        totalSeconds = 0;
-      }
-
-      // --------------------------------------------------------
-      // HORÁRIOS
-      // --------------------------------------------------------
-
-      final startFormatted = '${startTime.hour.toString().padLeft(2, '0')}:'
-          '${startTime.minute.toString().padLeft(2, '0')}';
-
-      final endFormatted = '${endTime.hour.toString().padLeft(2, '0')}:'
-          '${endTime.minute.toString().padLeft(2, '0')}';
-
-      // --------------------------------------------------------
-      // NÃO CRIAR APONTAMENTO VAZIO
-      // --------------------------------------------------------
-
-      if (totalSeconds > 0) {
-        final durationFormatted = _formatDuration(
-          totalSeconds,
-        );
-
-        final log = _createTimeLog(
-          targetId: targetId,
-          date: startTime,
-          startTime: startFormatted,
-          endTime: endFormatted,
-          durationFormatted: durationFormatted,
-          isRegistered: false,
-        );
-
-        try {
-          final projectId = targetId.split('_').first;
-
-          final logId = await widget.timeLogStore.addFirebaseLog(
-            projectId,
-            log,
-          );
-
-          log.id = logId;
-          widget.timeLogStore.add(log);
-
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Tempo de trabalho salvo: $durationFormatted.',
-                ),
-                backgroundColor: CoresApp.sucesso,
-                duration: const Duration(seconds: 2),
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            );
-          }
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Erro ao salvar o tempo no Firebase: $e',
-                ),
-                backgroundColor: CoresApp.erro,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            );
-          }
-        }
-      }
-
-      // --------------------------------------------------------
-      // IMPORTANTE:
-      //
-      // Ao parar definitivamente, não deixamos TRAB_STOP
-      // como estado do projeto caso o trabalho tenha sido
-      // encerrado.
-      //
-      // Voltamos para TRAB somente se o item estava pausado.
-      // Isso evita deixar um projeto permanentemente marcado
-      // como pausado depois que o apontamento foi encerrado.
-      // --------------------------------------------------------
-
-      if (_timerState == TimerState.paused) {
-        unawaited(
-          _setTimerTargetStatus(
-            targetId,
-            'TRAB',
-          ),
-        );
-      }
-    }
-
-    // ----------------------------------------------------------
-    // RESET DO CRONÔMETRO
-    // ----------------------------------------------------------
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _timerState = TimerState.stopped;
-      _activeTimerTargetId = null;
-      _activeStartTime = null;
+      if (seconds < 0) seconds = 0;
+      _timer?.cancel();
+      _timer = null;
+      _accumulatedWorkedSeconds = seconds;
+      _secondsElapsed = seconds;
       _segmentStartTime = null;
-      _accumulatedWorkedSeconds = 0;
-      _secondsElapsed = 0;
-      _showPostStopButton = true;
-    });
+      _timerState = TimerState.paused;
+      _saveTimerSession();
+      setState(() {});
+      final logId = 'timer_${started.microsecondsSinceEpoch}_$target';
+      final project = _findProjectByTargetId(target);
+      String? savedDuration;
+      final saved = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => StopTimerReviewDialog(
+                started: started,
+                stopped: ended,
+                workedSeconds: seconds,
+                target: target,
+                logId: logId,
+                label: project?.client ?? target,
+                authorized: authorized,
+                loadWindow: (day) => widget.timeLogStore.loadRegisteredDay(day,
+                    registeredOnly: false, includePreviousDay: true),
+                save: (entry) async {
+                  if (!authorized())
+                    throw StateError('A conta ou o trabalho mudou.');
+                  final log = _createTimeLog(
+                      targetId: target,
+                      date: entry.day,
+                      startTime: entry.startText,
+                      endTime: entry.endText,
+                      durationFormatted: entry.durationText,
+                      isRegistered: false);
+                  log.id = logId;
+                  log.description = entry.description;
+                  final projectId = target.split('_').first;
+                  final storedId =
+                      await widget.timeLogStore.addFirebaseLog(projectId, log);
+                  if (!authorized())
+                    throw StateError(
+                        'A conta mudou. Confira o apontamento na conta original.');
+                  log.id = storedId;
+                  widget.timeLogStore.add(log);
+                  savedDuration = entry.durationText;
+                },
+              ));
+      if (!authorized()) return;
+      if (saved != true) {
+        if (wasRunning) {
+          _segmentStartTime = DateTime.now();
+          _timerState = TimerState.running;
+          _startTimerTicker();
+        }
+        _saveTimerSession();
+        setState(() {});
+        return;
+      }
+      unawaited(_setTimerTargetStatus(target, 'TRAB'));
+      setState(() {
+        _timerState = TimerState.stopped;
+        _activeTimerTargetId = null;
+        _activeStartTime = null;
+        _segmentStartTime = null;
+        _accumulatedWorkedSeconds = 0;
+        _secondsElapsed = 0;
+        _showPostStopButton = true;
+      });
+      _saveTimerSession();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Apontamento salvo: $savedDuration.')));
+    } finally {
+      _stoppingTimer = false;
+    }
   }
 
   // ============================================================
@@ -840,31 +1052,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return '$hours:$minutes';
   }
 
-  double _parseTimeToHours(String timeFormatted) {
-    final parts = timeFormatted.split(':');
+  double _parseTimeToHours(String value) =>
+      (WorkDuration.parse(value) ?? 0) / 60;
 
-    if (parts.length < 2) {
-      return 0.0;
-    }
-
-    final hours = double.tryParse(parts[0]) ?? 0.0;
-    final minutes = double.tryParse(parts[1]) ?? 0.0;
-
-    return hours + (minutes / 60.0);
-  }
-
-  String _formatHours(double hours) {
-    int h = hours.toInt();
-    int m = ((hours - h) * 60).round();
-
-    if (m >= 60) {
-      h++;
-      m = 0;
-    }
-
-    return '${h.toString().padLeft(2, '0')}:'
-        '${m.toString().padLeft(2, '0')}';
-  }
+  String _formatHours(double hours) =>
+      WorkDuration.format((hours * 60).round());
 
   String _formatDateShort(DateTime d) {
     return '${d.day.toString().padLeft(2, '0')}/'
@@ -883,9 +1075,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (log.date.year == targetDate.year &&
           log.date.month == targetDate.month &&
           log.date.day == targetDate.day) {
-        totalHours += _parseTimeToHours(
-          log.durationFormatted,
-        );
+        totalHours += WorkDuration.minutes(log) / 60;
       }
     }
 
@@ -927,14 +1117,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int totalMinutos = 0;
 
     for (final log in logsDoDia) {
-      final partes = log.durationFormatted.split(':');
-
-      if (partes.length == 2) {
-        final horas = int.tryParse(partes[0]) ?? 0;
-        final minutos = int.tryParse(partes[1]) ?? 0;
-
-        totalMinutos += (horas * 60) + minutos;
-      }
+      totalMinutos += WorkDuration.minutes(log);
     }
 
     final totalHoras = _formatHours(totalMinutos / 60.0);
@@ -946,11 +1129,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await showDialog(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return AlertDialog(
           backgroundColor: CoresDashboard.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(
+            side: BorderSide(
               color: CoresApp.borda,
             ),
           ),
@@ -972,12 +1157,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0099FF).withOpacity(0.12),
+                  color: AppPalette.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.access_time_rounded,
-                  color: Color(0xFF0099FF),
+                  color: AppPalette.primary,
                   size: 20,
                 ),
               ),
@@ -986,7 +1171,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Horas cadastradas',
                       style: TextStyle(
                         color: CoresApp.textoPrincipal,
@@ -997,7 +1182,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 2),
                     Text(
                       dataFormatada,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoSecundario,
                         fontSize: 12,
                       ),
@@ -1011,16 +1196,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0099FF).withOpacity(0.12),
+                  color: AppPalette.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: const Color(0xFF0099FF).withOpacity(0.25),
+                    color: AppPalette.primary.withValues(alpha: 0.25),
                   ),
                 ),
                 child: Text(
                   totalHoras,
-                  style: const TextStyle(
-                    color: Color(0xFF33BBFF),
+                  style: TextStyle(
+                    color: AppPalette.primary,
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
                   ),
@@ -1040,17 +1225,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           width: 56,
                           height: 56,
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.05),
+                            color: AppPalette.text.withValues(alpha: 0.05),
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.access_time_outlined,
-                            color: Colors.white38,
+                            color: AppPalette.secondary,
                             size: 28,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'Nenhum apontamento cadastrado',
                           style: TextStyle(
                             color: CoresApp.textoPrincipal,
@@ -1059,7 +1244,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         ),
                         const SizedBox(height: 5),
-                        const Text(
+                        Text(
                           'Não existem horas registradas para este dia.',
                           style: TextStyle(
                             color: CoresApp.textoSecundario,
@@ -1077,15 +1262,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.12),
+                          color: Colors.black.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: CoresApp.borda.withOpacity(0.7),
+                            color: CoresApp.borda.withValues(alpha: 0.7),
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.list_alt_rounded,
                               color: CoresApp.destaque,
                               size: 18,
@@ -1093,7 +1278,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(width: 8),
                             Text(
                               '${logsDoDia.length} apontamento(s)',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: CoresApp.textoPrincipal,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -1102,8 +1287,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const Spacer(),
                             Text(
                               'Total: $totalHoras',
-                              style: const TextStyle(
-                                color: Color(0xFF33BBFF),
+                              style: TextStyle(
+                                color: AppPalette.primary,
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1131,7 +1316,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 color: CoresDashboard.fundoSecundario,
                                 borderRadius: BorderRadius.circular(11),
                                 border: Border.all(
-                                  color: CoresApp.borda.withOpacity(0.7),
+                                  color: CoresApp.borda.withValues(alpha: 0.7),
                                 ),
                               ),
                               child: Row(
@@ -1141,13 +1326,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     width: 34,
                                     height: 34,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0099FF)
-                                          .withOpacity(0.10),
+                                      color: AppPalette.primary
+                                          .withValues(alpha: 0.10),
                                       borderRadius: BorderRadius.circular(9),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.schedule_rounded,
-                                      color: Color(0xFF0099FF),
+                                      color: AppPalette.primary,
                                       size: 18,
                                     ),
                                   ),
@@ -1161,7 +1346,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           tarefa.isNotEmpty
                                               ? tarefa
                                               : 'Tarefa não informada',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             color: CoresApp.textoPrincipal,
                                             fontSize: 13,
                                             fontWeight: FontWeight.bold,
@@ -1172,7 +1357,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           projeto.isNotEmpty
                                               ? projeto
                                               : 'Projeto não informado',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             color: CoresApp.textoSecundario,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w500,
@@ -1184,7 +1369,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             descricao,
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: CoresApp.textoSecundario,
                                               fontSize: 11,
                                             ),
@@ -1193,16 +1378,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         const SizedBox(height: 7),
                                         Row(
                                           children: [
-                                            const Icon(
+                                            Icon(
                                               Icons.access_time_rounded,
-                                              color: Color(0xFF33BBFF),
+                                              color: AppPalette.primary,
                                               size: 14,
                                             ),
                                             const SizedBox(width: 4),
                                             Text(
                                               '${log.startTime} até ${log.endTime}',
-                                              style: const TextStyle(
-                                                color: Colors.white70,
+                                              style: TextStyle(
+                                                color: AppPalette.secondary,
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w500,
                                               ),
@@ -1217,14 +1402,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               decoration: BoxDecoration(
                                                 color: const Color(
                                                   0xFF0099FF,
-                                                ).withOpacity(0.10),
+                                                ).withValues(alpha: 0.10),
                                                 borderRadius:
                                                     BorderRadius.circular(6),
                                               ),
                                               child: Text(
                                                 log.durationFormatted,
-                                                style: const TextStyle(
-                                                  color: Color(0xFF33BBFF),
+                                                style: TextStyle(
+                                                  color: AppPalette.primary,
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,
                                                 ),
@@ -1234,7 +1419,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               const SizedBox(width: 7),
                                               Text(
                                                 tipo,
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   color:
                                                       CoresApp.textoSecundario,
                                                   fontSize: 10,
@@ -1250,7 +1435,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   PopupMenuButton<String>(
                                     tooltip: 'Opções',
                                     color: CoresDashboard.card,
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.more_vert_rounded,
                                       color: CoresApp.textoSecundario,
                                       size: 19,
@@ -1271,13 +1456,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         value: 'editar',
                                         child: Row(
                                           children: [
-                                            const Icon(
+                                            Icon(
                                               Icons.edit_outlined,
                                               color: CoresApp.destaque,
                                               size: 18,
                                             ),
                                             const SizedBox(width: 8),
-                                            const Text(
+                                            Text(
                                               'Editar',
                                               style: TextStyle(
                                                 color: CoresApp.textoPrincipal,
@@ -1290,13 +1475,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         value: 'excluir',
                                         child: Row(
                                           children: [
-                                            const Icon(
+                                            Icon(
                                               Icons.delete_outline,
                                               color: CoresApp.erro,
                                               size: 18,
                                             ),
                                             const SizedBox(width: 8),
-                                            const Text(
+                                            Text(
                                               'Excluir',
                                               style: TextStyle(
                                                 color: CoresApp.textoPrincipal,
@@ -1320,7 +1505,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: CoresApp.primaria,
-                foregroundColor: CoresApp.textoPrincipal,
+                foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -1354,17 +1539,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return showDialog<DateTime>(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return StatefulBuilder(
           builder: (context, setStateDialog) {
+            AppAppearance.watch(context);
             return AlertDialog(
-              backgroundColor: const Color(0xFF1B1B2A),
+              backgroundColor: AppPalette.field,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
                 side: BorderSide(
-                  color: Colors.white.withOpacity(0.16),
+                  color: AppPalette.text.withValues(alpha: 0.16),
                 ),
               ),
-              title: const Row(
+              title: Row(
                 children: [
                   Icon(
                     Icons.calendar_today_outlined,
@@ -1375,7 +1563,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Text(
                     'Selecionar Data',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppPalette.text,
                       fontSize: 15,
                     ),
                   ),
@@ -1398,10 +1586,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       },
                       padLeft: true,
                     ),
-                    const Text(
+                    Text(
                       '/',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: AppPalette.text,
                         fontSize: 20,
                       ),
                     ),
@@ -1416,10 +1604,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       },
                       padLeft: true,
                     ),
-                    const Text(
+                    Text(
                       '/',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: AppPalette.text,
                         fontSize: 20,
                       ),
                     ),
@@ -1439,17 +1627,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(null),
-                  child: const Text(
+                  child: Text(
                     'Cancelar',
                     style: TextStyle(
-                      color: Color(0xFFBDBDC7),
+                      color: AppPalette.secondary,
                     ),
                   ),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF35D27F),
-                    foregroundColor: Colors.black,
+                    foregroundColor:
+                        AppPalette.foregroundOn(const Color(0xFF35D27F)),
                   ),
                   onPressed: () {
                     final novaData = DateTime(
@@ -1496,9 +1685,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 5),
           DropdownButton<int>(
             value: value,
-            dropdownColor: const Color(0xFF1B1B2A),
-            style: const TextStyle(
-              color: Colors.white,
+            dropdownColor: AppPalette.field,
+            style: TextStyle(
+              color: AppPalette.text,
               fontSize: 16,
             ),
             items: values.map((item) {
@@ -1537,19 +1726,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     showDialog(
       context: context,
       builder: (context) {
+        AppAppearance.watch(context);
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            AppAppearance.watch(context);
             return AlertDialog(
               backgroundColor: CoresDashboard.card,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(
+                side: BorderSide(
                   color: CoresApp.borda,
                 ),
               ),
               title: Text(
                 'Editar Subtrabalho (Etapa ${task.subId})',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   color: CoresApp.textoPrincipal,
                   fontWeight: FontWeight.bold,
@@ -1561,7 +1752,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     TextField(
                       controller: subIdController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Número (Nº)'),
@@ -1569,7 +1760,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: serviceTypeController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Tipo de Serviço'),
@@ -1577,7 +1768,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: stageController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Trabalho / Etapa'),
@@ -1585,7 +1776,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: hoursController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration(
@@ -1595,7 +1786,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: hourTypeController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration(
@@ -1611,19 +1802,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               backgroundColor: CoresDashboard.fundoSecundario,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                side: const BorderSide(
+                                side: BorderSide(
                                   color: CoresApp.bordaSuave,
                                 ),
                               ),
                             ),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.calendar_today,
                               color: CoresApp.destaque,
                               size: 16,
                             ),
                             label: Text(
                               'Início: ${_formatDateShort(startDate)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: CoresApp.textoPrincipal,
                                 fontSize: 11,
                               ),
@@ -1653,19 +1844,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               backgroundColor: CoresDashboard.fundoSecundario,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                side: const BorderSide(
+                                side: BorderSide(
                                   color: CoresApp.bordaSuave,
                                 ),
                               ),
                             ),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.calendar_today,
                               color: CoresApp.destaque,
                               size: 16,
                             ),
                             label: Text(
                               'Fim: ${_formatDateShort(endDate)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: CoresApp.textoPrincipal,
                                 fontSize: 11,
                               ),
@@ -1693,7 +1884,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text(
+                  child: Text(
                     'Cancelar',
                     style: TextStyle(
                       color: CoresApp.textoSecundario,
@@ -1703,7 +1894,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: CoresApp.primaria,
-                    foregroundColor: CoresApp.textoPrincipal,
+                    foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -1724,7 +1915,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       project,
                     );
 
-                    if (context.mounted) {
+                    if (mounted && context.mounted) {
                       Navigator.of(context).pop();
 
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1780,19 +1971,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     showDialog(
       context: context,
       builder: (context) {
+        AppAppearance.watch(context);
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            AppAppearance.watch(context);
             return AlertDialog(
               backgroundColor: CoresDashboard.card,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(
+                side: BorderSide(
                   color: CoresApp.borda,
                 ),
               ),
               title: Text(
                 'Adicionar Nova Etapa ao Projeto ${project.id}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   color: CoresApp.textoPrincipal,
                   fontWeight: FontWeight.bold,
@@ -1804,7 +1997,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     TextField(
                       controller: subIdController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration(
@@ -1814,7 +2007,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: stageController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Trabalho / Etapa'),
@@ -1822,7 +2015,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: serviceTypeController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Tipo de Serviço'),
@@ -1830,7 +2023,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: hoursController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration(
@@ -1840,7 +2033,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: hourTypeController,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Tipo de Horas'),
@@ -1854,19 +2047,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               backgroundColor: CoresDashboard.fundoSecundario,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                side: const BorderSide(
+                                side: BorderSide(
                                   color: CoresApp.bordaSuave,
                                 ),
                               ),
                             ),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.calendar_today,
                               color: CoresApp.destaque,
                               size: 16,
                             ),
                             label: Text(
                               'Início: ${_formatDateShort(startDate)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: CoresApp.textoPrincipal,
                                 fontSize: 11,
                               ),
@@ -1891,19 +2084,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               backgroundColor: CoresDashboard.fundoSecundario,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                side: const BorderSide(
+                                side: BorderSide(
                                   color: CoresApp.bordaSuave,
                                 ),
                               ),
                             ),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.calendar_today,
                               color: CoresApp.destaque,
                               size: 16,
                             ),
                             label: Text(
                               'Fim: ${_formatDateShort(endDate)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: CoresApp.textoPrincipal,
                                 fontSize: 11,
                               ),
@@ -1929,7 +2122,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text(
+                  child: Text(
                     'Cancelar',
                     style: TextStyle(
                       color: CoresApp.textoSecundario,
@@ -1939,7 +2132,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: CoresApp.primaria,
-                    foregroundColor: CoresApp.textoPrincipal,
+                    foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -1976,7 +2169,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       project,
                     );
 
-                    if (context.mounted) {
+                    if (mounted && context.mounted) {
                       Navigator.of(context).pop();
 
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -2021,17 +2214,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await showDialog(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return AlertDialog(
           backgroundColor: CoresDashboard.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(
+            side: BorderSide(
               color: CoresApp.borda,
             ),
           ),
           title: Text(
             'Adicionar Horas Manualmente\n($itemTitle)',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               color: CoresApp.textoPrincipal,
               fontWeight: FontWeight.bold,
@@ -2046,7 +2241,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: TextField(
                       controller: hoursController,
                       keyboardType: TextInputType.number,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Horas'),
@@ -2057,7 +2252,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: TextField(
                       controller: minutesController,
                       keyboardType: TextInputType.number,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: CoresApp.textoPrincipal,
                       ),
                       decoration: _inputDecoration('Minutos'),
@@ -2070,7 +2265,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(
+              child: Text(
                 'Cancelar',
                 style: TextStyle(
                   color: CoresApp.textoSecundario,
@@ -2080,7 +2275,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: CoresApp.primaria,
-                foregroundColor: CoresApp.textoPrincipal,
+                foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -2135,7 +2330,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   log.id = logId;
                   widget.timeLogStore.add(log);
 
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2154,7 +2349,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   );
                 } catch (e) {
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2193,261 +2388,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
 // ============================================================
 
   Future<void> _editLogDialog(TimeLog log) async {
-    final startController = TextEditingController(text: log.startTime);
-    final endController = TextEditingController(text: log.endTime);
-    final durationController =
-        TextEditingController(text: log.durationFormatted);
-    final descriptionController =
-        TextEditingController(text: log.description ?? '');
-
-    void calculateDuration() {
-      final startParts = startController.text.split(':');
-      final endParts = endController.text.split(':');
-
-      if (startParts.length == 2 && endParts.length == 2) {
-        final sh = int.tryParse(startParts[0]) ?? 0;
-        final sm = int.tryParse(startParts[1]) ?? 0;
-        final eh = int.tryParse(endParts[0]) ?? 0;
-        final em = int.tryParse(endParts[1]) ?? 0;
-
-        int startTotalMins = (sh * 60) + sm;
-        int endTotalMins = (eh * 60) + em;
-        int diffMins = endTotalMins - startTotalMins;
-
-        if (diffMins < 0) {
-          diffMins += 24 * 60;
-        }
-
-        final dh = diffMins ~/ 60;
-        final dm = diffMins % 60;
-
-        durationController.text = '${dh.toString().padLeft(2, '0')}:'
-            '${dm.toString().padLeft(2, '0')}';
-      }
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) return;
+    bool allowed() => mounted && FirebaseAuth.instance.currentUser?.uid == owner;
+    final date = DateUtils.dateOnly(log.date);
+    final start = WorkDuration.parse(log.startTime) ?? 0;
+    final end = WorkDuration.parse(log.endTime) ?? start;
+    final saved = await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (_) => StopTimerReviewDialog(
+        editing: true, initialDescription: log.description ?? '',
+        started: date.add(Duration(minutes: start)),
+        stopped: date.add(Duration(minutes: end)),
+        workedSeconds: (WorkDuration.parse(log.durationFormatted) ?? 0) * 60,
+        target: log.targetId, logId: log.id,
+        label: _findProjectByTargetId(log.targetId)?.client ?? log.projectName ?? log.targetId,
+        authorized: allowed,
+        loadWindow: (day) => widget.timeLogStore.loadRegisteredDay(day,
+          registeredOnly: false, includePreviousDay: true),
+        save: (entry) async {
+          if (!allowed()) throw StateError('A conta mudou.');
+          final updated = TimeLog(
+            id: log.id, targetId: log.targetId, date: entry.day,
+            startTime: entry.startText, endTime: entry.endText,
+            durationFormatted: entry.durationText, durationMinutes: entry.minutes,
+            hours: entry.minutes / 60, description: entry.description.trim().isEmpty ? null : entry.description.trim(),
+            isRegistered: log.isRegistered, projectName: log.projectName,
+            projectId: log.projectId, taskName: log.taskName, typeHs: log.typeHs,
+          );
+          await widget.timeLogStore.updateFirebaseLog(updated);
+          if (allowed()) widget.timeLogStore.update(updated);
+        },
+      ));
+    if (saved == true && mounted && allowed()) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Apontamento atualizado.')));
     }
-
-    await showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: CoresDashboard.card,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(
-                  color: CoresApp.borda,
-                ),
-              ),
-              title: const Text(
-                'Editar Horário de Apontamento',
-                style: TextStyle(
-                  color: CoresApp.textoPrincipal,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: startController,
-                      style: const TextStyle(
-                        color: CoresApp.textoPrincipal,
-                      ),
-                      decoration: _inputDecoration(
-                        'Hora Início (ex: 14:00)',
-                      ),
-                      onChanged: (_) {
-                        calculateDuration();
-                        setDialogState(() {});
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: endController,
-                      style: const TextStyle(
-                        color: CoresApp.textoPrincipal,
-                      ),
-                      decoration: _inputDecoration(
-                        'Hora Fim (ex: 15:30)',
-                      ),
-                      onChanged: (_) {
-                        calculateDuration();
-                        setDialogState(() {});
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: durationController,
-                      style: const TextStyle(
-                        color: CoresApp.textoPrincipal,
-                      ),
-                      decoration: _inputDecoration('Duração (ex: 01:30)'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: descriptionController,
-                      style: const TextStyle(
-                        color: CoresApp.textoPrincipal,
-                      ),
-                      maxLines: 2,
-                      decoration: _inputDecoration(
-                        'Descrição / Comentário',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text(
-                    'Cancelar',
-                    style: TextStyle(
-                      color: CoresApp.textoSecundario,
-                    ),
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: CoresApp.primaria,
-                    foregroundColor: CoresApp.textoPrincipal,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () async {
-                    // Atualiza os valores locais da instância do log
-                    log.startTime = startController.text.trim();
-                    log.endTime = endController.text.trim();
-                    log.durationFormatted = durationController.text.trim();
-                    log.description = descriptionController.text.trim().isEmpty
-                        ? null
-                        : descriptionController.text.trim();
-
-                    if (_activeTimerTargetId == log.targetId) {
-                      final durationParts = log.durationFormatted.split(':');
-
-                      if (durationParts.length >= 2) {
-                        final h = int.tryParse(durationParts[0]) ?? 0;
-                        final m = int.tryParse(durationParts[1]) ?? 0;
-
-                        _secondsElapsed = (h * 3600) + (m * 60);
-                        _accumulatedWorkedSeconds = _secondsElapsed;
-
-                        if (_timerState == TimerState.running) {
-                          _segmentStartTime = DateTime.now();
-                        }
-                      }
-
-                      final startParts = log.startTime.split(':');
-                      if (startParts.length == 2) {
-                        final sh = int.tryParse(startParts[0]) ?? log.date.hour;
-                        final sm =
-                            int.tryParse(startParts[1]) ?? log.date.minute;
-
-                        _activeStartTime = DateTime(
-                          log.date.year,
-                          log.date.month,
-                          log.date.day,
-                          sh,
-                          sm,
-                        );
-                      }
-                    }
-
-                    try {
-                      // Garante a persistência e atualização correta no Firebase e na Store
-                      await widget.timeLogStore.updateFirebaseLog(log);
-
-                      if (!mounted) return;
-
-                      setState(
-                          () {}); // Força a reconstrução do Dashboard para refletir as horas atualizadas
-
-                      if (!dialogContext.mounted) {
-                        return;
-                      }
-
-                      Navigator.of(dialogContext).pop();
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: const Text(
-                            'Apontamento atualizado e salvo no Firebase!',
-                          ),
-                          backgroundColor: CoresApp.sucesso,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      );
-                    } catch (e) {
-                      if (!dialogContext.mounted) {
-                        return;
-                      }
-
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Erro ao atualizar apontamento: $e',
-                          ),
-                          backgroundColor: CoresApp.erro,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  child: const Text(
-                    'Salvar',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    startController.dispose();
-    endController.dispose();
-    durationController.dispose();
-    descriptionController.dispose();
   }
 
-  // ============================================================
   // EXCLUIR APONTAMENTO
-  // ============================================================
-
   Future<void> _confirmDeleteLog(TimeLog log) async {
     await showDialog(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return AlertDialog(
           backgroundColor: CoresDashboard.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(
+            side: BorderSide(
               color: CoresApp.borda,
             ),
           ),
-          title: const Text(
+          title: Text(
             'Excluir Apontamento',
             style: TextStyle(
               color: CoresApp.textoPrincipal,
               fontWeight: FontWeight.bold,
             ),
           ),
-          content: const Text(
+          content: Text(
             'Deseja realmente remover esta linha de apontamento?',
             style: TextStyle(
               color: CoresApp.textoSecundario,
@@ -2456,7 +2456,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(
+              child: Text(
                 'Cancelar',
                 style: TextStyle(
                   color: CoresApp.textoSecundario,
@@ -2474,7 +2474,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 try {
                   await widget.timeLogStore.deleteFirebaseLog(log);
 
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2493,7 +2493,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   );
                 } catch (e) {
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2511,7 +2511,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }
               },
-              child: const Text(
+              child: Text(
                 'Excluir',
                 style: TextStyle(
                   color: CoresApp.textoPrincipal,
@@ -2534,15 +2534,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await showDialog(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return AlertDialog(
           backgroundColor: CoresDashboard.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(
+            side: BorderSide(
               color: CoresApp.borda,
             ),
           ),
-          title: const Text(
+          title: Text(
             'Excluir Projeto',
             style: TextStyle(
               color: CoresApp.textoPrincipal,
@@ -2552,14 +2554,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           content: Text(
             'Deseja realmente excluir o projeto '
             '"${project.client}" (${project.id})?',
-            style: const TextStyle(
+            style: TextStyle(
               color: CoresApp.textoSecundario,
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(
+              child: Text(
                 'Cancelar',
                 style: TextStyle(
                   color: CoresApp.textoSecundario,
@@ -2580,8 +2582,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ) ??
                         false)) {
                   await _stopTimer();
+                  if (_activeTimerTargetId != null) return;
                 }
 
+                if (!mounted || !context.mounted) return;
                 setState(() {
                   _projects.removeWhere(
                     (p) => p.id == project.id,
@@ -2599,7 +2603,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 try {
                   await _firebaseService.deleteProject(project.id);
 
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2618,7 +2622,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   );
                 } catch (e) {
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2636,7 +2640,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }
               },
-              child: const Text(
+              child: Text(
                 'Excluir',
                 style: TextStyle(
                   color: CoresApp.textoPrincipal,
@@ -2660,15 +2664,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await showDialog(
       context: context,
       builder: (dialogContext) {
+        AppAppearance.watch(dialogContext);
+
         return AlertDialog(
           backgroundColor: CoresDashboard.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(
+            side: BorderSide(
               color: CoresApp.borda,
             ),
           ),
-          title: const Text(
+          title: Text(
             'Excluir Subtrabalho (Etapa)',
             style: TextStyle(
               color: CoresApp.textoPrincipal,
@@ -2678,14 +2684,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           content: Text(
             'Deseja realmente excluir a etapa '
             '"${task.stage}" (Nº ${task.subId})?',
-            style: const TextStyle(
+            style: TextStyle(
               color: CoresApp.textoSecundario,
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(
+              child: Text(
                 'Cancelar',
                 style: TextStyle(
                   color: CoresApp.textoSecundario,
@@ -2704,8 +2710,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                 if (_activeTimerTargetId == subTargetId) {
                   await _stopTimer();
+                  if (_activeTimerTargetId != null) return;
                 }
 
+                if (!mounted || !context.mounted) return;
                 setState(() {
                   project.subTasks?.removeWhere(
                     (t) => t.subId == task.subId,
@@ -2723,7 +2731,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 try {
                   await _firebaseService.saveProject(project);
 
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2742,7 +2750,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   );
                 } catch (e) {
-                  if (!dialogContext.mounted) {
+                  if (!mounted || !dialogContext.mounted || !context.mounted) {
                     return;
                   }
 
@@ -2760,7 +2768,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }
               },
-              child: const Text(
+              child: Text(
                 'Excluir',
                 style: TextStyle(
                   color: CoresApp.textoPrincipal,
@@ -2791,15 +2799,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
 // CRIAR NOVO PROJETO
 // ============================================================
 
+  Future<void> _importWorkById() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    await ReceivedWorkDialog.show(context, importById: true,
+        onManual: () async {
+      if (mounted && FirebaseAuth.instance.currentUser?.uid == uid) {
+        await _createNewProject();
+      }
+    });
+    if (mounted && FirebaseAuth.instance.currentUser?.uid == uid) {
+      await _loadDataFromFirebase(showLoader: false);
+    }
+  }
+
   Future<void> _createNewProject() async {
     final ProjectModel? newProject = await showDialog<ProjectModel>(
       context: context,
-      builder: (context) => ProjectFormDialog(
-        workFormats: _workFormatsFirebase.isNotEmpty
-            ? _workFormatsFirebase
-            : widget.workFormats,
-        firebaseService: null,
-      ),
+      builder: (context) {
+        AppAppearance.watch(context);
+        return ProjectFormDialog(
+            workFormats: _workFormatsFirebase.isNotEmpty
+                ? _workFormatsFirebase
+                : widget.workFormats,
+            firebaseService: null);
+      },
     );
 
     if (newProject == null) {
@@ -2829,6 +2852,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       id: newProject.id,
       id2: newProject.id2,
       client: newProject.client,
+      email: newProject.email,
       serviceType: newProject.serviceType,
       stage: newProject.stage,
       task: newProject.task,
@@ -2871,7 +2895,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // ATUALIZAR O DASHBOARD
     // ============================================================
 
-    if (!mounted) {
+    if (!mounted || !context.mounted) {
       return;
     }
 
@@ -2885,9 +2909,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       }
 
-      if (_selectedTargetId == null) {
-        _selectedTargetId = projectWithSubtasks.id;
-      }
+      _selectedTargetId ??= projectWithSubtasks.id;
     });
 
     // ============================================================
@@ -2915,7 +2937,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final now = DateTime.now();
     final points = <DailyHoursPoint>[];
 
-    for (int i = 9; i >= 0; i--) {
+    for (int i = 6; i >= 0; i--) {
       final date = DateTime(
         now.year,
         now.month,
@@ -2948,38 +2970,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   List<ProjectModel> _buildFilteredProjects() {
     return _projects.where((p) {
-      final query = _searchQuery.toLowerCase().trim();
+      final query = _filters.busca.toLowerCase().trim();
 
       final matchesSearch = query.isEmpty ||
           p.client.toLowerCase().contains(query) ||
           p.id.toLowerCase().contains(query) ||
           p.serviceType.toLowerCase().contains(query);
 
-      final filtroProjeto = _filtroProjetos.toLowerCase().trim();
+      final filtroProjeto = _filters.projetos.toLowerCase().trim();
 
       final matchesProjectFilter = filtroProjeto.isEmpty ||
           p.id.toLowerCase().contains(filtroProjeto) ||
           p.client.toLowerCase().contains(filtroProjeto);
 
-      final matchesServiceType = _tipoServicoSelecionado == null ||
-          _tipoServicoSelecionado!.trim().isEmpty ||
+      final matchesServiceType = _filters.tipoServico == null ||
+          _filters.tipoServico!.trim().isEmpty ||
           p.serviceType.trim().toLowerCase() ==
-              _tipoServicoSelecionado!.trim().toLowerCase();
+              _filters.tipoServico!.trim().toLowerCase();
 
-      final matchesStartDate = _dataInicioFiltro == null ||
-          (p.startDate.year == _dataInicioFiltro!.year &&
-              p.startDate.month == _dataInicioFiltro!.month &&
-              p.startDate.day == _dataInicioFiltro!.day);
+      final matchesStartDate = _filters.dataInicio == null ||
+          (p.startDate.year == _filters.dataInicio!.year &&
+              p.startDate.month == _filters.dataInicio!.month &&
+              p.startDate.day == _filters.dataInicio!.day);
 
-      final matchesEndDate = _dataFimFiltro == null ||
+      final matchesEndDate = _filters.dataFim == null ||
           p.startDate.isBefore(
-            _dataFimFiltro!.add(const Duration(days: 1)),
+            _filters.dataFim!.add(const Duration(days: 1)),
           );
 
-      final matchesDateOption = _filterOptions.selectedDate == null ||
-          (p.startDate.year == _filterOptions.selectedDate!.year &&
-              p.startDate.month == _filterOptions.selectedDate!.month &&
-              p.startDate.day == _filterOptions.selectedDate!.day);
+      final matchesDateOption = _filters.advanced.selectedDate == null ||
+          (p.startDate.year == _filters.advanced.selectedDate!.year &&
+              p.startDate.month == _filters.advanced.selectedDate!.month &&
+              p.startDate.day == _filters.advanced.selectedDate!.day);
 
 // ============================================================
 // FILTRO DOS CARDS DO DASHBOARD
@@ -2995,7 +3017,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 // PROJETOS PAUSADOS:
 //   Somente TRAB_STOP.
 //
-// O filtro do card tem prioridade sobre "_onlyActive".
+// O filtro do card tem prioridade sobre "_filters.somenteAtivos".
 // ============================================================
 
       // ============================================================
@@ -3012,34 +3034,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // PROJETOS PAUSADOS:
       //   Somente TRAB_STOP.
       //
-      // O filtro do card tem prioridade sobre "_onlyActive".
+      // O filtro do card tem prioridade sobre "_filters.somenteAtivos".
       // ============================================================
 
       bool matchesStatus = true;
 
-      if (_filtroTodosProjetos) {
+      if (_filters.todosProjetosCard) {
         // ============================================================
         // TODOS OS PROJETOS
         // Ignora o filtro padrão de ativos.
         // Mantém somente os demais filtros da tela.
         // ============================================================
         matchesStatus = true;
-      } else if (_filtroApenasAtivos) {
+      } else if (_filters.apenasAtivosCard) {
         // ============================================================
         // PROJETOS ATIVOS
         // ============================================================
         matchesStatus = p.status != 'TRAB_FIM' && p.status != 'TRAB_STOP';
-      } else if (_statusFiltroDashboard != null) {
+      } else if (_filters.status != null) {
         // ============================================================
         // FILTRO POR STATUS ESPECÍFICO
         // Ex.: PROJETOS PAUSADOS = TRAB_STOP
         // ============================================================
-        matchesStatus = p.status == _statusFiltroDashboard;
+        matchesStatus = p.status == _filters.status;
       } else {
         // ============================================================
         // COMPORTAMENTO ORIGINAL
         // ============================================================
-        matchesStatus = _onlyActive
+        matchesStatus = _filters.somenteAtivos
             ? p.status != 'TRAB_FIM' && p.status != 'TRAB_STOP'
             : true;
       }
@@ -3050,7 +3072,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       bool matchesShift = true;
 
-      if (_filterOptions.shift == 'Manhã') {
+      if (_filters.advanced.shift == 'Manhã') {
         final logs = _timeLogs.where(
           (l) => l.targetId.split('_').first == p.id,
         );
@@ -3063,7 +3085,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           return hour < 12;
         });
-      } else if (_filterOptions.shift == 'Tarde') {
+      } else if (_filters.advanced.shift == 'Tarde') {
         final logs = _timeLogs.where(
           (l) => l.targetId.split('_').first == p.id,
         );
@@ -3120,44 +3142,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required int activeProjects,
     required int totalProjects,
     required int pausedProjects,
-    required int totalTasks,
+    required int? completedProjects,
     required String totalHours,
   }) {
     return Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CoresDashboard.card.withOpacity(0.98),
-            CoresDashboard.fundoSecundario.withOpacity(0.96),
-          ],
-        ),
-        border: Border.all(
-          color: CoresApp.borda.withOpacity(0.9),
-          width: 0.9,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.20),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: CoresApp.primaria.withOpacity(0.035),
-            blurRadius: 30,
-            spreadRadius: 1,
-          ),
-        ],
-      ),
+      decoration: AppVisuals.panel(prominent: true, radius: 18),
       child: Column(
         children: [
           Container(
             height: 4,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
@@ -3170,9 +3166,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 5),
             child: LayoutBuilder(
               builder: (context, constraints) {
+                AppAppearance.watch(context);
                 final width = constraints.maxWidth;
 
                 final stats = [
@@ -3202,17 +3199,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   _buildDashboardStat(
                     icon: Icons.task_alt_rounded,
-                    label: 'Tarefas',
-                    value: '$totalTasks',
-                    description: 'etapas',
+                    label: 'Projetos concluídos',
+                    value: completedProjects?.toString() ?? '\u2014',
+                    description: completedProjects == null
+                        ? 'n\u00e3o consultado'
+                        : 'finalizados',
                     color: CoresApp.secundaria,
+                    onTap: () => widget.onSelectTab(3),
                   ),
                   _buildDashboardStat(
                     icon: Icons.schedule_rounded,
                     label: 'Horas',
                     value: totalHours,
                     description: 'registradas',
-                    color: CoresApp.destaque,
+                    color: AppVisuals.violet,
                   ),
                 ];
 
@@ -3285,137 +3285,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildDashboardTitle() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: 6,
-          height: 64,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                CoresApp.destaque,
-                CoresApp.primaria,
-                CoresApp.secundaria,
-              ],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: CoresApp.destaque.withOpacity(0.25),
-                blurRadius: 16,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 15),
-        Container(
-          width: 56,
-          height: 56,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                CoresApp.primaria.withOpacity(0.26),
-                CoresApp.destaque.withOpacity(0.08),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: CoresApp.primaria.withOpacity(0.34),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: CoresApp.primaria.withOpacity(0.13),
-                blurRadius: 18,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-          child: const Icon(
-            Icons.dashboard_customize_rounded,
-            color: CoresApp.destaque,
-            size: 28,
-          ),
-        ),
-        const SizedBox(width: 15),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Gestão de Horas e Projetos',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: CoresApp.textoPrincipal,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.6,
-                ),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Acompanhe projetos, etapas, horas e produtividade em um único painel.',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: CoresApp.textoSecundario,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: CoresApp.sucesso.withOpacity(0.09),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: CoresApp.sucesso.withOpacity(0.24),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: CoresApp.sucesso,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: CoresApp.sucesso.withOpacity(0.45),
-                      blurRadius: 7,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                'PAINEL ATIVO',
-                style: TextStyle(
-                  color: CoresApp.sucesso,
-                  fontSize: 8,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.7,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+    return Row(children: [
+      Container(width: 5, height: 48, decoration: AppVisuals.iconTile()),
+      const SizedBox(width: 14),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text('Gest\u00e3o de Projetos e Horas', maxLines: 2, style: TextStyle(color: CoresApp.textoPrincipal, fontSize: 23, height: 1.05, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        Text('Acompanhe projetos, etapas, horas e produtividade em um \u00fanico painel.', maxLines: 2,
+          style: TextStyle(color: CoresApp.textoSecundario, fontSize: 11)),
+      ])),
+    ]);
   }
 
   Widget _buildDashboardStat({
@@ -3427,59 +3306,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String? filterStatus,
     bool filterApenasAtivos = false,
     bool filterTodosProjetos = false,
+    VoidCallback? onTap,
   }) {
-    final bool isSelected = (filterApenasAtivos && _filtroApenasAtivos) ||
-        (filterTodosProjetos && _filtroTodosProjetos) ||
-        (filterStatus != null && _statusFiltroDashboard == filterStatus);
+    final bool isSelected = (filterApenasAtivos && _filters.apenasAtivosCard) ||
+        (filterTodosProjetos && _filters.todosProjetosCard) ||
+        (filterStatus != null && _filters.status == filterStatus);
 
-    final isClickable =
-        filterStatus != null || filterApenasAtivos || filterTodosProjetos;
+    final isClickable = onTap != null ||
+        filterStatus != null ||
+        filterApenasAtivos ||
+        filterTodosProjetos;
 
     return InkWell(
-      onTap: !isClickable
-          ? null
-          : () {
-              _toggleDashboardStatusFilter(
-                status: filterStatus,
-                apenasAtivos: filterApenasAtivos,
-                todosProjetos: filterTodosProjetos,
-              );
-            },
+      onTap: onTap ??
+          (!isClickable
+              ? null
+              : () {
+                  _toggleDashboardStatusFilter(
+                    status: filterStatus,
+                    apenasAtivos: filterApenasAtivos,
+                    todosProjetos: filterTodosProjetos,
+                  );
+                }),
       borderRadius: BorderRadius.circular(13),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        constraints: const BoxConstraints(minHeight: 70),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isSelected
-                ? [
-                    color.withOpacity(0.19),
-                    color.withOpacity(0.08),
-                  ]
-                : [
-                    CoresDashboard.fundoSecundario.withOpacity(0.98),
-                    CoresDashboard.fundoSecundario.withOpacity(0.78),
-                  ],
-          ),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(
-            color:
-                isSelected ? color.withOpacity(0.72) : color.withOpacity(0.20),
-            width: isSelected ? 1.25 : 0.9,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: isSelected
-                  ? color.withOpacity(0.11)
-                  : Colors.black.withOpacity(0.10),
-              blurRadius: isSelected ? 14 : 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration:
+            AppVisuals.panel(accent: color, prominent: isSelected, radius: 13),
         child: Row(
           children: [
             AnimatedContainer(
@@ -3492,13 +3347,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    color.withOpacity(isSelected ? 0.24 : 0.14),
-                    color.withOpacity(isSelected ? 0.10 : 0.06),
+                    color.withValues(alpha: isSelected ? 0.24 : 0.14),
+                    color.withValues(alpha: isSelected ? 0.10 : 0.06),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(11),
                 border: Border.all(
-                  color: color.withOpacity(0.14),
+                  color: color.withValues(alpha: 0.14),
                 ),
               ),
               child: Icon(
@@ -3520,7 +3375,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           label.toUpperCase(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: CoresApp.textoSecundario,
                             fontSize: 8,
                             fontWeight: FontWeight.w800,
@@ -3541,7 +3396,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: CoresApp.textoPrincipal,
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
@@ -3554,7 +3409,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: color.withOpacity(0.92),
+                      color: color.withValues(alpha: 0.92),
                       fontSize: 8.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3594,26 +3449,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        AppAppearance.watch(context);
         final width = constraints.maxWidth;
 
         if (width < 1000) {
           return Column(
             children: [
               _buildDashboardPanel(
+                height: 272,
                 child: ControleProjetosWidget(
-                  agrupar: _agrupar,
-                  ordenarPrioridade: _ordenarPrioridade,
-                  somenteAtivos: _onlyActive,
-                  filtroAtivo: _filterOptions.hasFilter ||
-                      (_tipoServicoSelecionado != null &&
-                          _tipoServicoSelecionado!.isNotEmpty) ||
-                      _filtroProjetos.isNotEmpty ||
-                      _dataInicioFiltro != null ||
-                      _dataFimFiltro != null ||
-                      _statusFiltroDashboard != null ||
-                      _filtroApenasAtivos,
+                  onReset: _clearPersonalFilters,
+                  agrupar: _filters.agrupar,
+                  ordenarPrioridade: _filters.ordenarPrioridade,
+                  somenteAtivos: _filters.somenteAtivos,
+                  dataInicio: _filters.dataInicio,
+                  dataFim: _filters.dataFim,
+                  filtroAtivo: _filters.advanced.hasFilter ||
+                      (_filters.tipoServico != null &&
+                          _filters.tipoServico!.isNotEmpty) ||
+                      _filters.projetos.isNotEmpty ||
+                      _filters.dataInicio != null ||
+                      _filters.dataFim != null ||
+                      _filters.status != null ||
+                      _filters.apenasAtivosCard,
                   expandedProjectIds: _expandedProjectIds,
                   onNewProject: _createNewProject,
+                  onImportById: PilotFeatureAccess.allows(
+                          uid: FirebaseAuth.instance.currentUser?.uid,
+                          email: FirebaseAuth.instance.currentUser?.email)
+                      ? _importWorkById
+                      : null,
                   onSynchronize: () {
                     _loadDataFromFirebase(
                       showLoader: false,
@@ -3651,40 +3516,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onStop: _stopTimer,
                   onAgruparChanged: (value) {
                     setState(() {
-                      _agrupar = value ?? false;
+                      _filters.agrupar = value ?? false;
                     });
                   },
                   onOrdenarPrioridadeChanged: (value) {
                     setState(() {
-                      _ordenarPrioridade = value ?? false;
+                      _filters.ordenarPrioridade = value ?? false;
                     });
                   },
                   onSomenteAtivosChanged: (value) {
                     setState(() {
-                      _onlyActive = value ?? false;
+                      _filters.somenteAtivos = value ?? false;
                     });
                   },
-                  filtroProjetos: _filtroProjetos,
-                  tipoServicoSelecionado: _tipoServicoSelecionado ?? '',
+                  filtroProjetos: _filters.projetos,
+                  tipoServicoSelecionado: _filters.tipoServico ?? '',
                   onFiltroProjetosChanged: (String? value) {
                     setState(() {
-                      _filtroProjetos = value ?? '';
+                      _filters.projetos = value ?? '';
                     });
                   },
                   onTipoServicoChanged: (String? value) {
                     setState(() {
-                      _tipoServicoSelecionado = value;
+                      _filters.tipoServico = value;
                     });
                   },
                   tiposServicoOpcoes: _getServiceTypeNames(),
                   onDataInicioChanged: (DateTime? value) {
                     setState(() {
-                      _dataInicioFiltro = value;
+                      _filters.dataInicio = value;
                     });
                   },
                   onDataFimChanged: (DateTime? value) {
                     setState(() {
-                      _dataFimFiltro = value;
+                      _filters.dataFim = value;
                     });
                   },
                 ),
@@ -3701,7 +3566,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 12),
               _buildDashboardPanel(
-                child: GraficoHorasWidget(
+                child: MonthlyHoursChart(
+                  logs: _timeLogs,
                   points: dailyHoursPoints,
                   formatHours: _formatHours,
                   onDayTap: _abrirHorasDoDia,
@@ -3712,9 +3578,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
 
         return SizedBox(
-          height: 190,
+          height: 272,
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ========================================================
               // CONTROLE DE PROJETOS
@@ -3723,18 +3589,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 flex: 3,
                 child: _buildDashboardPanel(
+                  height: 272,
                   child: ControleProjetosWidget(
-                    agrupar: _agrupar,
-                    ordenarPrioridade: _ordenarPrioridade,
-                    somenteAtivos: _onlyActive,
-                    filtroAtivo: _filterOptions.hasFilter ||
-                        (_tipoServicoSelecionado != null &&
-                            _tipoServicoSelecionado!.isNotEmpty) ||
-                        _filtroProjetos.isNotEmpty ||
-                        _dataInicioFiltro != null ||
-                        _dataFimFiltro != null,
+                    onReset: _clearPersonalFilters,
+                    agrupar: _filters.agrupar,
+                    ordenarPrioridade: _filters.ordenarPrioridade,
+                    somenteAtivos: _filters.somenteAtivos,
+                    dataInicio: _filters.dataInicio,
+                    dataFim: _filters.dataFim,
+                    filtroAtivo: _filters.advanced.hasFilter ||
+                        (_filters.tipoServico != null &&
+                            _filters.tipoServico!.isNotEmpty) ||
+                        _filters.projetos.isNotEmpty ||
+                        _filters.dataInicio != null ||
+                        _filters.dataFim != null,
                     expandedProjectIds: _expandedProjectIds,
                     onNewProject: _createNewProject,
+                    onImportById: PilotFeatureAccess.allows(
+                            uid: FirebaseAuth.instance.currentUser?.uid,
+                            email: FirebaseAuth.instance.currentUser?.email)
+                        ? _importWorkById
+                        : null,
                     onSynchronize: () {
                       _loadDataFromFirebase(
                         showLoader: false,
@@ -3772,40 +3647,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     onStop: _stopTimer,
                     onAgruparChanged: (value) {
                       setState(() {
-                        _agrupar = value ?? false;
+                        _filters.agrupar = value ?? false;
                       });
                     },
                     onOrdenarPrioridadeChanged: (value) {
                       setState(() {
-                        _ordenarPrioridade = value ?? false;
+                        _filters.ordenarPrioridade = value ?? false;
                       });
                     },
                     onSomenteAtivosChanged: (value) {
                       setState(() {
-                        _onlyActive = value ?? false;
+                        _filters.somenteAtivos = value ?? false;
                       });
                     },
-                    filtroProjetos: _filtroProjetos,
-                    tipoServicoSelecionado: _tipoServicoSelecionado ?? '',
+                    filtroProjetos: _filters.projetos,
+                    tipoServicoSelecionado: _filters.tipoServico ?? '',
                     onFiltroProjetosChanged: (String? value) {
                       setState(() {
-                        _filtroProjetos = value ?? '';
+                        _filters.projetos = value ?? '';
                       });
                     },
                     onTipoServicoChanged: (String? value) {
                       setState(() {
-                        _tipoServicoSelecionado = value;
+                        _filters.tipoServico = value;
                       });
                     },
                     tiposServicoOpcoes: _getServiceTypeNames(),
                     onDataInicioChanged: (DateTime? value) {
                       setState(() {
-                        _dataInicioFiltro = value;
+                        _filters.dataInicio = value;
                       });
                     },
                     onDataFimChanged: (DateTime? value) {
                       setState(() {
-                        _dataFimFiltro = value;
+                        _filters.dataFim = value;
                       });
                     },
                   ),
@@ -3840,7 +3715,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 flex: 4,
                 child: _buildDashboardPanel(
-                  child: GraficoHorasWidget(
+                  child: MonthlyHoursChart(
+                    logs: _timeLogs,
                     points: dailyHoursPoints,
                     formatHours: _formatHours,
                     onDayTap: _abrirHorasDoDia,
@@ -3856,71 +3732,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildDashboardPanel({
     required Widget child,
+    double height = 272,
   }) {
     return Container(
+      height: height,
       width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CoresDashboard.card.withOpacity(0.995),
-            CoresDashboard.fundoSecundario.withOpacity(0.94),
-          ],
-        ),
-        border: Border.all(
-          color: CoresApp.borda.withOpacity(0.88),
-          width: 0.9,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.20),
-            blurRadius: 24,
-            offset: const Offset(0, 9),
-          ),
-        ],
-      ),
+      decoration: AppVisuals.card.copyWith(boxShadow: AppVisuals.shadows),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Stack(
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                height: 4,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      CoresApp.primaria,
-                      CoresApp.destaque,
-                      CoresApp.secundaria,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 4,
-              left: 0,
-              child: Container(
-                width: 70,
-                height: 24,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      CoresApp.primaria.withOpacity(0.07),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            child,
-          ],
-        ),
+        borderRadius: BorderRadius.circular(AppVisuals.cardRadius),
+        child: child,
       ),
     );
   }
@@ -3942,110 +3762,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ) {
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CoresDashboard.card.withOpacity(0.995),
-            CoresDashboard.fundoSecundario.withOpacity(0.95),
-          ],
-        ),
-        border: Border.all(
-          color: CoresApp.borda.withOpacity(0.90),
-          width: 0.95,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.22),
-            blurRadius: 28,
-            offset: const Offset(0, 11),
-          ),
-        ],
-      ),
+      decoration: AppVisuals.card.copyWith(boxShadow: AppVisuals.shadows),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 11),
-              decoration: BoxDecoration(
-                color: CoresDashboard.fundoSecundario.withOpacity(0.42),
-                border: Border(
-                  bottom: BorderSide(
-                    color: CoresApp.borda.withOpacity(0.55),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: CoresApp.primaria.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: CoresApp.primaria.withOpacity(0.22),
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.table_rows_rounded,
-                      color: CoresApp.destaque,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Projetos e tarefas',
-                          style: TextStyle(
-                            color: CoresApp.textoPrincipal,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Acompanhamento operacional e registro de horas',
-                          style: TextStyle(
-                            color: CoresApp.textoSecundario,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: CoresApp.primaria.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: CoresApp.primaria.withOpacity(0.18),
-                      ),
-                    ),
-                    child: Text(
-                      '${filteredProjects.length} ${filteredProjects.length == 1 ? 'projeto' : 'projetos'}',
-                      style: const TextStyle(
-                        color: CoresApp.textoSecundario,
-                        fontSize: 8,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            ProjectSectionHeading(
+              projectCount: filteredProjects.length,
+              actions: PilotFeatureAccess.allows(
+                      uid: FirebaseAuth.instance.currentUser?.uid,
+                      email: FirebaseAuth.instance.currentUser?.email)
+                  ? ProjectToolbarActions(
+                      onQueue: () => CommentQueueDialog.show(context),
+                      onReceived: () => ReceivedWorkDialog.show(context),
+                      onAudit: () => WorkAuditDialog.show(context, _projects),
+                      onInternalNs: () => InternalNsDialog.show(context),
+                      onDocumentation: () =>
+                          InternalNsDialog.show(context, documentation: true),
+                    )
+                  : null,
             ),
             TabelaProjetosWidget(
               projects: filteredProjects,
+              auditProjects: _projects,
               statusList: _statusList,
               expandedProjectIds: _expandedProjectIds,
               selectedTargetId: _selectedTargetId,
@@ -4058,6 +3797,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               horizontalController: _horizontalTableScroll,
               verticalController: _verticalTableScroll,
               onSelectTarget: (targetId) {
+                widget.timeLogStore.selectOpenedWork(targetId);
                 setState(() {
                   _selectedTargetId = targetId;
                 });
@@ -4080,6 +3820,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onStartTimer: _startTimer,
               onPauseTimer: _pauseTimer,
               onStopTimer: _stopTimer,
+              onDiscardTimer: _discardTimer,
               onManualTime: _showManualTimeDialog,
               onEditLog: _editLogDialog,
               onDeleteLog: _confirmDeleteLog,
@@ -4102,31 +3843,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ProjectModel project,
     String newStatus,
   ) async {
-    setState(() {
-      project.status = newStatus;
-    });
-
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) return;
+    if (!mounted || !_updatingProjectStatuses.add(project.id)) return;
     try {
-      if (newStatus == 'TRAB_FIM') {
-        await widget.timeLogStore.registerProjectLogs(
-          project.id,
-        );
-      }
-
-      await _firebaseService.saveProject(
-        project,
+      final folderMoved = await updateProjectStatus(
+        project: project,
+        status: newStatus,
+        registerLogs: () => widget.timeLogStore.registerProjectLogs(project.id),
+        persist: () async {
+          if (FirebaseAuth.instance.currentUser?.uid != owner)
+            throw StateError('A conta mudou.');
+          await _firebaseService.saveProject(project);
+        },
+        offerArchive: () async {
+          if (!mounted ||
+              !context.mounted ||
+              FirebaseAuth.instance.currentUser?.uid != owner ||
+              !ProjectArchiveDialog.allowed ||
+              !ProjectArchiveDialog.acceptsFolder(project.folderPath ?? '')) {
+            return false;
+          }
+          final result = await ProjectArchiveDialog.show(context,
+              projectId: project.id,
+              folder: project.folderPath!,
+              excel: project.excelLink ?? '');
+          if (result == null) return false;
+          project.folderPath = result['folderReference'] as String;
+          project.excelLink = result['excelReference'] as String;
+          return true;
+        },
       );
 
-      if (newStatus == 'TRAB_FIM') {
+      if (newStatus == 'TRAB_FIM' &&
+          mounted &&
+          context.mounted &&
+          FirebaseAuth.instance.currentUser?.uid == owner) {
         widget.onProjectCompleted?.call(
           project,
         );
 
-        if (context.mounted) {
+        if (mounted && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Projeto ${project.id} finalizado e movido!',
+                folderMoved
+                    ? 'Projeto ${project.id} finalizado. Pasta movida e vínculos atualizados.'
+                    : 'Projeto ${project.id} finalizado.',
               ),
               backgroundColor: CoresApp.sucesso,
               behavior: SnackBarBehavior.floating,
@@ -4138,7 +3901,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted && context.mounted) {
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -4152,6 +3916,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       }
+    } finally {
+      _updatingProjectStatuses.remove(project.id);
     }
   }
 
@@ -4181,7 +3947,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         log,
       );
 
-      if (!mounted) {
+      if (!mounted || !context.mounted) {
         return;
       }
 
@@ -4202,7 +3968,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       );
     } catch (e) {
-      if (!mounted) {
+      if (!mounted || !context.mounted) {
         return;
       }
 
@@ -4237,7 +4003,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       parent,
     );
 
-    if (context.mounted) {
+    if (mounted && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -4258,113 +4024,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // ============================================================
 
   Widget _buildAlerts() {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CoresDashboard.card.withOpacity(0.995),
-            CoresDashboard.fundoSecundario.withOpacity(0.95),
-          ],
-        ),
-        border: Border.all(
-          color: CoresApp.borda.withOpacity(0.88),
-          width: 0.9,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.18),
-            blurRadius: 25,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 11),
-              decoration: BoxDecoration(
-                color: CoresDashboard.fundoSecundario.withOpacity(0.42),
-                border: Border(
-                  bottom: BorderSide(
-                    color: CoresApp.borda.withOpacity(0.55),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: CoresApp.aviso.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: CoresApp.aviso.withOpacity(0.22),
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: CoresApp.aviso,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Central de alertas',
-                          style: TextStyle(
-                            color: CoresApp.textoPrincipal,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Pendências e situações que precisam de atenção',
-                          style: TextStyle(
-                            color: CoresApp.textoSecundario,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: CoresApp.aviso,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: CoresApp.aviso.withOpacity(0.45),
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            CentralAlertasWidget(
-              projects: _projects,
-              formatDateShort: _formatDateShort,
-            ),
-          ],
-        ),
-      ),
-    );
+    if (!_alertPreferencesLoaded || !_alertPreferences.active) {
+      return Align(alignment: Alignment.centerRight,
+        child: TextButton.icon(onPressed: _configureAlerts,
+          icon: const Icon(Icons.notifications_off_outlined, size: 18),
+          label: const Text('Configurar alertas')));
+    }
+    return DashboardAlertsStrip(key: _alertsKey, projects: _projects,
+      updates: _pendingCommentAlerts, updatesUnavailable: _commentAlertsUnavailable,
+      preferences: _alertPreferences, onConfigure: _configureAlerts,
+      onOpen: () => _checkPendingCommentUpdates(showEmpty: true), formatDate: _formatDateShort);
   }
 
   // ============================================================
@@ -4384,16 +4053,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              CoresDashboard.card.withOpacity(0.99),
-              CoresDashboard.fundoSecundario.withOpacity(0.96),
+              CoresDashboard.card.withValues(alpha: 0.99),
+              CoresDashboard.fundoSecundario.withValues(alpha: 0.96),
             ],
           ),
           border: Border.all(
-            color: CoresApp.borda.withOpacity(0.82),
+            color: CoresApp.borda.withValues(alpha: 0.82),
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.20),
+              color: Colors.black
+                  .withValues(alpha: AppPalette.dark ? 0.20 : 0.045),
               blurRadius: 26,
               offset: const Offset(0, 10),
             ),
@@ -4407,13 +4077,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               height: 58,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
-                color: CoresApp.destaque.withOpacity(0.10),
+                color: CoresApp.destaque.withValues(alpha: 0.10),
                 border: Border.all(
-                  color: CoresApp.destaque.withOpacity(0.18),
+                  color: CoresApp.destaque.withValues(alpha: 0.18),
                 ),
               ),
               alignment: Alignment.center,
-              child: const SizedBox(
+              child: SizedBox(
                 width: 28,
                 height: 28,
                 child: CircularProgressIndicator(
@@ -4423,7 +4093,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Carregando projetos...',
               style: TextStyle(
                 color: CoresApp.textoPrincipal,
@@ -4432,7 +4102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
             const SizedBox(height: 5),
-            const Text(
+            Text(
               'Sincronizando dados com o Firebase',
               style: TextStyle(
                 color: CoresApp.textoSecundario,
@@ -4452,6 +4122,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    AppAppearance.watch(context);
     final filteredProjects = _buildFilteredProjects();
 
     final activeProject = _getActiveProject();
@@ -4472,31 +4143,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         )
         .length;
 
-    final totalTasks = _projects.fold<int>(
-      0,
-      (total, project) => total + (project.subTasks?.length ?? 0),
-    );
+    final completedProjects = _completedProjectCount;
 
     final totalRegisteredMinutes = _timeLogs
         .where(
-      (log) => log.isRegistered,
-    )
+          (log) => log.isRegistered,
+        )
         .fold<int>(
-      0,
-      (total, log) {
-        final parts = log.durationFormatted.split(':');
-
-        if (parts.length != 2) {
-          return total;
-        }
-
-        final hours = int.tryParse(parts[0]) ?? 0;
-
-        final minutes = int.tryParse(parts[1]) ?? 0;
-
-        return total + (hours * 60) + minutes;
-      },
-    );
+          0,
+          (total, log) => total + WorkDuration.minutes(log),
+        );
 
     final totalHours = _formatHours(
       totalRegisteredMinutes / 60.0,
@@ -4505,14 +4161,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60),
+        preferredSize: const Size.fromHeight(68),
         child: Cabecalho(
           selectedIndex: widget.selectedIndex,
           onSelectTab: widget.onSelectTab,
-          searchQuery: _searchQuery,
+          searchQuery: _filters.busca,
           onSearchChanged: (value) {
             setState(() {
-              _searchQuery = value;
+              _filters.busca = value;
             });
           },
           userName: '',
@@ -4536,7 +4192,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       activeProjects: activeProjects,
                       totalProjects: totalProjects,
                       pausedProjects: pausedProjects,
-                      totalTasks: totalTasks,
+                      completedProjects: completedProjects,
                       totalHours: totalHours,
                     ),
                     const SizedBox(
@@ -4571,9 +4227,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() {
       // Se clicar novamente no card que já está selecionado,
       // mantém a seleção.
-      final alreadySelected = (_filtroApenasAtivos && apenasAtivos) ||
-          (_filtroTodosProjetos && todosProjetos) ||
-          (status != null && _statusFiltroDashboard == status);
+      final alreadySelected = (_filters.apenasAtivosCard && apenasAtivos) ||
+          (_filters.todosProjetosCard && todosProjetos) ||
+          (status != null && _filters.status == status);
 
       if (alreadySelected) {
         return;
@@ -4581,9 +4237,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       // Selecionou outro card:
       // limpa completamente a seleção anterior.
-      _statusFiltroDashboard = status;
-      _filtroApenasAtivos = apenasAtivos;
-      _filtroTodosProjetos = todosProjetos;
+      _filters.status = status;
+      _filters.apenasAtivosCard = apenasAtivos;
+      _filters.todosProjetosCard = todosProjetos;
     });
   }
 }

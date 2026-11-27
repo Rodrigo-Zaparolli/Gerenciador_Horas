@@ -1,4 +1,17 @@
+from comment_list_layout import compact_comment_lists
+from contextlib import nullcontext
+from comment_work_percentages import parse_work_percentages, update_work_percentages
+from config import restore_session_cookies, save_session_cookies
 import sys
+import re
+from comment_percentage import (parse_percentage,
+                                save_work_percentage, save_comment_then_percentage, update_percentage_after_comment)
+from edesk_horas import localizar_solicitacao as localizar_solicitacao_validada
+from edesk_horas import abrir_trabalho as abrir_trabalho_validado
+from edesk_horas import abrir_trabalho_na_solicitacao
+
+from send_progress import observe_log
+from operation_log import emit_log, log_ignored_exception
 import json
 import time
 import html
@@ -7,10 +20,12 @@ from urllib.parse import urlparse, parse_qs
 
 from playwright.sync_api import (
     sync_playwright,
+    Error as PlaywrightError,
     TimeoutError as PlaywrightTimeoutError,
 )
 
 from config import (
+    HEADLESS,
     PROFILE_DIR,
     SCREENSHOTS_DIR,
     LOGS_DIR,
@@ -38,11 +53,15 @@ LOGS_PATH.mkdir(parents=True, exist_ok=True)
 # ================================================================
 
 def log(mensagem):
+    observe_log(mensagem)
+    emit_log(mensagem, '[E-Desk][Python]')
 
-    print(
-        f"[E-Desk][Python] {mensagem}",
-        flush=True,
-    )
+_EXCECOES_IGNORADAS = set()
+
+
+def log_ignorado(contexto, exc):
+    log_ignored_exception(log, contexto, exc, _EXCECOES_IGNORADAS)
+
 
 
 # ================================================================
@@ -202,69 +221,16 @@ def obter_guid_da_url(url):
 
 
 # ================================================================
-# CREDENCIAIS E-DESK
-# ================================================================
-
-def obter_credenciais_edesk(dados):
-
-    credenciais = dados.get(
-        "edeskCredenciais"
-    )
-
-    if isinstance(credenciais, dict):
-
-        email = str(
-            credenciais.get(
-                "email",
-                "",
-            )
-            or ""
-        ).strip()
-
-        senha = str(
-            credenciais.get(
-                "senha",
-                "",
-            )
-            or ""
-        )
-
-        if email and senha:
-            return email, senha
-
-    email = str(
-        dados.get(
-            "edeskEmail",
-            "",
-        )
-        or ""
-    ).strip()
-
-    senha = str(
-        dados.get(
-            "edeskSenha",
-            "",
-        )
-        or ""
-    )
-
-    return email, senha
-
-
-# ================================================================
 # LOGIN
 # ================================================================
 
 SELETORES_EMAIL_LOGIN = [
-    "input[placeholder='nome@exemplo.com']",
     "input[type='email']",
     "input[autocomplete='username']",
     "input[name*='email' i]",
     "input[id*='email' i]",
 ]
-
 SELETORES_SENHA_LOGIN = [
-    "input[placeholder='Senha']",
     "input[type='password']",
     "input[autocomplete='current-password']",
     "input[name*='senha' i]",
@@ -272,239 +238,63 @@ SELETORES_SENHA_LOGIN = [
     "input[name*='password' i]",
     "input[id*='password' i]",
 ]
-
 SELETORES_ENTRAR_LOGIN = [
     "button:has-text('Entrar')",
-    "input[type='submit'][value*='Entrar']",
-    "input[value*='Entrar']",
+    "input[type='submit']",
     "button[type='submit']",
 ]
 
 
-def localizar_primeiro_visivel(
-    page,
-    seletores,
-):
+def obter_credenciais_edesk(dados):
+    credenciais = dados.get("edeskCredenciais")
+    if not isinstance(credenciais, dict):
+        return None
 
-    raizes = [page]
+    email = str(credenciais.get("email", "") or "").strip()
+    senha = str(credenciais.get("senha", "") or "")
+    if not email or not senha:
+        return None
 
-    try:
-        for frame in page.frames:
-            if frame not in raizes:
-                raizes.append(frame)
-    except Exception:
-        pass
+    return {"email": email, "senha": senha}
 
-    for raiz in raizes:
+
+def _localizar_campo_login(page, seletores):
+    for frame in page.frames:
         for seletor in seletores:
             try:
-                locator = raiz.locator(seletor)
-                quantidade = locator.count()
-                if quantidade == 0:
-                    continue
-                for i in range(quantidade):
-                    elemento = locator.nth(i)
-                    try:
-                        if elemento.is_visible():
-                            return elemento
-                    except Exception:
-                        pass
+                elementos = frame.locator(seletor)
+                for indice in range(elementos.count()):
+                    elemento = elementos.nth(indice)
+                    if elemento.is_visible():
+                        return elemento
             except Exception:
-                pass
-
+                continue
     return None
 
 
-def login_confirmado(page):
-
-    try:
-        if "/Portal/PortalAtendente.aspx" in (page.url or ""):
-            return True
-
-        botao_comentarios = page.locator(
-            "#cph1_BtCom"
-        )
-
-        if botao_comentarios.count() > 0:
-            try:
-                if botao_comentarios.first.is_visible():
-                    return True
-            except Exception:
-                return True
-
-    except Exception:
-        pass
-
-    return False
-
-
-def tela_login_detectada(page):
-
-    try:
-        if localizar_primeiro_visivel(
-            page,
-            SELETORES_SENHA_LOGIN,
-        ) is not None:
-            return True
-    except Exception:
-        pass
-
-    try:
-        url = (page.url or "").lower()
-        marcadores = [
-            "promobid.promob.com",
-            "identity.promob.com",
-            "/authentications/signin",
-            "/signin",
-            "/login",
-        ]
-        return any(marcador in url for marcador in marcadores)
-    except Exception:
+def _tentar_login_automatico(page, credenciais):
+    campo_email = _localizar_campo_login(page, SELETORES_EMAIL_LOGIN)
+    campo_senha = _localizar_campo_login(page, SELETORES_SENHA_LOGIN)
+    if campo_email is None or campo_senha is None:
         return False
 
+    campo_email.fill(credenciais["email"])
+    campo_senha.fill(credenciais["senha"])
 
-def tentar_login_automatico(
-    page,
-    email,
-    senha,
-):
+    botao_entrar = _localizar_campo_login(page, SELETORES_ENTRAR_LOGIN)
+    if botao_entrar is not None:
+        botao_entrar.click()
+    else:
+        campo_senha.press("Enter")
 
-    email = str(email or "").strip()
-    senha = str(senha or "")
-
-    if not email or not senha:
-        return False
-
-    log("")
-    log("========================================")
-    log("LOGIN AUTOMÁTICO E-DESK")
-    log("========================================")
-    log(
-        f"E-mail disponível: {'SIM' if email else 'NÃO'}"
-    )
-    log("Senha disponível: SIM")
-
-    inicio = time.time()
-    campo_email = None
-
-    while time.time() - inicio < 30:
-        if login_confirmado(page):
-            log("Login já estava confirmado.")
-            return True
-
-        campo_email = localizar_primeiro_visivel(
-            page,
-            SELETORES_EMAIL_LOGIN,
-        )
-
-        if campo_email is not None:
-            break
-
-        time.sleep(0.5)
-
-    if campo_email is None:
-        log(
-            "Campo de e-mail não encontrado para login automático."
-        )
-        return False
-
-    try:
-        campo_email.fill(email)
-        log("E-mail preenchido automaticamente.")
-    except Exception as erro:
-        log(
-            f"Erro preenchendo e-mail: {erro}"
-        )
-        return False
-
-    campo_senha = None
-    inicio = time.time()
-
-    while time.time() - inicio < 30:
-        campo_senha = localizar_primeiro_visivel(
-            page,
-            SELETORES_SENHA_LOGIN,
-        )
-
-        if campo_senha is not None:
-            break
-
-        time.sleep(0.5)
-
-    if campo_senha is None:
-        log(
-            "Campo de senha não encontrado para login automático."
-        )
-        return False
-
-    try:
-        campo_senha.fill(senha)
-        log("Senha preenchida automaticamente.")
-    except Exception as erro:
-        log(
-            f"Erro preenchendo senha: {erro}"
-        )
-        return False
-
-    botao_entrar = None
-    inicio = time.time()
-
-    while time.time() - inicio < 20:
-        botao_entrar = localizar_primeiro_visivel(
-            page,
-            SELETORES_ENTRAR_LOGIN,
-        )
-
-        if botao_entrar is not None:
-            break
-
-        time.sleep(0.5)
-
-    try:
-        if botao_entrar is not None:
-            botao_entrar.click()
-            log("Botão 'Entrar' clicado automaticamente.")
-        else:
-            campo_senha.press("Enter")
-            log("Login enviado pela tecla Enter.")
-
-    except Exception as erro:
-        log(
-            f"Erro acionando login automático: {erro}"
-        )
-        try:
-            campo_senha.press("Enter")
-            log(
-                "Tentativa alternativa de login pela tecla Enter."
-            )
-        except Exception:
-            return False
-
-    inicio = time.time()
-
-    while time.time() - inicio < 40:
-        if login_confirmado(page):
-            log("")
-            log("========================================")
-            log("LOGIN AUTOMÁTICO CONCLUÍDO")
-            log("========================================")
-            return True
-
-        time.sleep(0.5)
-
-    log(
-        "Login automático não foi confirmado dentro do prazo. "
-        "Continuando em modo manual."
-    )
-
-    return False
+    log("Credenciais E-Desk enviadas para autenticação.")
+    return True
 
 
 def aguardar_login(
     page,
-    email="",
-    senha="",
     timeout_segundos=300,
+    credenciais=None,
 ):
 
     log("")
@@ -513,70 +303,119 @@ def aguardar_login(
     log("========================================")
     log("")
 
-    credenciais_disponiveis = bool(
-        str(email or "").strip()
-        and str(senha or "")
+    log(
+        "Faça o login normalmente no navegador."
     )
 
-    log(
-        "Login automático: "
-        + (
-            "DISPONÍVEL"
-            if credenciais_disponiveis
-            else "NÃO DISPONÍVEL - LOGIN MANUAL"
-        )
-    )
+    log("")
 
     inicio = time.time()
     ultimo_url = ""
     tentativa_automatica_realizada = False
 
     while True:
-        if time.time() - inicio > timeout_segundos:
+
+        if (
+            time.time() - inicio
+            > timeout_segundos
+        ):
+
             raise RuntimeError(
                 "Tempo limite de autenticação excedido."
             )
 
         try:
+
             url_atual = page.url
+
         except Exception:
+
             url_atual = ""
 
         if url_atual != ultimo_url:
+
             log(
                 f"URL atual: {url_atual}"
             )
+
             ultimo_url = url_atual
 
-        if login_confirmado(page):
+        # --------------------------------------------------------
+        # PORTAL AUTENTICADO
+        # --------------------------------------------------------
+
+        if (
+            "/Portal/PortalAtendente.aspx"
+            in url_atual
+        ):
+
             log("")
             log("========================================")
             log("AUTENTICAÇÃO CONCLUÍDA")
+            log(
+                "Portal do Atendente detectado."
+            )
             log("========================================")
+            log("")
+
             return
 
-        if (
-            credenciais_disponiveis
-            and not tentativa_automatica_realizada
-            and tela_login_detectada(page)
-        ):
-            tentativa_automatica_realizada = True
+        # --------------------------------------------------------
+        # JÁ ESTÁ EM UM TRABALHO
+        # --------------------------------------------------------
 
-            if tentar_login_automatico(
-                page,
-                email,
-                senha,
-            ):
-                return
+        try:
 
-            log("")
-            log(
-                "Não foi possível concluir o login automático. "
-                "Aguardando login manual no navegador."
+            botao = page.locator(
+                "#cph1_BtCom"
             )
 
-        time.sleep(1)
+            if botao.count() > 0:
 
+                try:
+
+                    if botao.first.is_visible(
+                        timeout=1000
+                    ):
+
+                        log("")
+                        log(
+                            "========================================"
+                        )
+                        log(
+                            "AUTENTICAÇÃO CONCLUÍDA"
+                        )
+                        log(
+                            "Tela de trabalho detectada."
+                        )
+                        log(
+                            "========================================"
+                        )
+                        log("")
+
+                        return
+
+                except Exception:
+
+                    pass
+
+        except Exception:
+
+            pass
+
+        if credenciais and not tentativa_automatica_realizada:
+            try:
+                tentativa_automatica_realizada = _tentar_login_automatico(
+                    page,
+                    credenciais,
+                )
+                if tentativa_automatica_realizada:
+                    log("Aguardando confirmação do login automático.")
+            except Exception as erro:
+                log(f"Não foi possível preencher o login E-Desk: {erro}")
+                tentativa_automatica_realizada = True
+
+        time.sleep(1)
 
 
 # ================================================================
@@ -593,306 +432,46 @@ def acessar_minha_grid(
     log("ACESSANDO MINHA GRID")
     log("============================================")
 
-    # ============================================================
-    # O E-DESK NÃO DEVE RECEBER A GRID SOMENTE POR GOTO().
-    #
-    # Pela exploração do PortalAtendente, "Minha Grid" é um
-    # atalho JavaScript/ASP.NET. O clique no atalho é o que
-    # prepara o estado da sessão e então navega para
-    # ListaSolicitacao.aspx.
-    #
-    # É exatamente esse fluxo que usamos aqui.
-    # ============================================================
+    guid = str(
+        guid
+        or obter_guid_da_url(page.url)
+        or ""
+    ).strip()
 
-    url_atual = page.url or ""
-
-    # ------------------------------------------------------------
-    # Se já estamos na Grid, não precisamos clicar novamente.
-    # ------------------------------------------------------------
-
-    if "ListaSolicitacao.aspx" in url_atual:
-
-        log(
-            "Página atual já é a Minha Grid."
+    if not guid:
+        raise RuntimeError(
+            "GUID da sessão do E-Desk não encontrado."
         )
 
-    else:
-
-        # --------------------------------------------------------
-        # Procurar o atalho REAL "Minha Grid".
-        # --------------------------------------------------------
-
-        seletor_minha_grid = "#cph1_lblTitB2"
-
-        try:
-
-            atalho = page.locator(
-                seletor_minha_grid
-            ).first
-
-            quantidade = page.locator(
-                seletor_minha_grid
-            ).count()
-
-            log(
-                f"Atalho 'Minha Grid' encontrado: {quantidade}"
-            )
-
-        except Exception as erro:
-
-            raise RuntimeError(
-                "Não foi possível localizar o atalho 'Minha Grid': "
-                f"{erro}"
-            )
-
-        if quantidade == 0:
-
-            raise RuntimeError(
-                "O PortalAtendente foi aberto, mas o atalho "
-                "'Minha Grid' não foi encontrado."
-            )
-
-        try:
-
-            atalho.wait_for(
-                state="visible",
-                timeout=15000,
-            )
-
-        except Exception as erro:
-
-            raise RuntimeError(
-                "O atalho 'Minha Grid' não ficou visível: "
-                f"{erro}"
-            )
-
-        paginas_antes = set(
-            id(pagina)
-            for pagina in page.context.pages
-        )
-
-        log(
-            "Clicando no atalho real 'Minha Grid'..."
-        )
-
-        clicou = False
-
-        # --------------------------------------------------------
-        # TENTATIVA 1: clicar no próprio span.
-        # --------------------------------------------------------
-
-        try:
-
-            atalho.click(
-                timeout=10000,
-            )
-
-            clicou = True
-
-            log(
-                "Clique no span 'Minha Grid' executado."
-            )
-
-        except Exception as erro:
-
-            log(
-                f"Aviso no clique do span: {erro}"
-            )
-
-        # --------------------------------------------------------
-        # TENTATIVA 2: clicar no DIV pai.
-        # A exploração mostrou que o elemento visual é um
-        # div.TitAtalhoPortalSolicitante.
-        # --------------------------------------------------------
-
-        if not clicou:
-
-            try:
-
-                pai = atalho.locator(
-                    "xpath=.."
-                ).first
-
-                pai.wait_for(
-                    state="visible",
-                    timeout=5000,
-                )
-
-                pai.click(
-                    timeout=10000,
-                    force=True,
-                )
-
-                clicou = True
-
-                log(
-                    "Clique no DIV pai de 'Minha Grid' executado."
-                )
-
-            except Exception as erro:
-
-                log(
-                    f"Aviso no clique do DIV pai: {erro}"
-                )
-
-        if not clicou:
-
-            raise RuntimeError(
-                "Não foi possível clicar no atalho 'Minha Grid'."
-            )
-
-        # --------------------------------------------------------
-        # Aguardar a navegação provocada pelo clique.
-        # --------------------------------------------------------
-
-        inicio = time.time()
-        pagina_grid = None
-
-        while time.time() - inicio < 30:
-
-            try:
-
-                if not page.is_closed():
-
-                    if "ListaSolicitacao.aspx" in (page.url or ""):
-
-                        pagina_grid = page
-                        break
-
-            except Exception:
-
-                pass
-
-            # Caso o E-Desk abra a Grid em outra página.
-            for pagina in list(page.context.pages):
-
-                try:
-
-                    if pagina.is_closed():
-                        continue
-
-                    if (
-                        id(pagina) not in paginas_antes
-                        and "ListaSolicitacao.aspx" in (pagina.url or "")
-                    ):
-
-                        pagina_grid = pagina
-                        break
-
-                except Exception:
-
-                    continue
-
-            if pagina_grid is not None:
-                break
-
-            time.sleep(0.2)
-
-        if pagina_grid is None:
-
-            # ----------------------------------------------------
-            # Último fallback: verificar novamente a URL atual.
-            # Não construímos parâmetros de solicitação/cmd.
-            # ----------------------------------------------------
-
-            if "ListaSolicitacao.aspx" in (page.url or ""):
-
-                pagina_grid = page
-
-            else:
-
-                raise RuntimeError(
-                    "O clique em 'Minha Grid' foi executado, "
-                    "mas o E-Desk não navegou para ListaSolicitacao.aspx."
-                )
-
-        page = pagina_grid
-
-    # ============================================================
-    # GRID CARREGADA PELO FLUXO OFICIAL DO PORTAL
-    # ============================================================
-
-    try:
-
-        page.bring_to_front()
-
-    except Exception:
-
-        pass
+    url_grid = (
+        "https://promob.e-desk.com.br/"
+        "Portal/ListaSolicitacao.aspx?"
+        f"GUID={guid}"
+    )
 
     log(
-        f"URL após acesso à Minha Grid: {page.url}"
-    )
-
-    if "ListaSolicitacao.aspx" not in (page.url or ""):
-
-        raise RuntimeError(
-            "A página atual não é a Minha Grid após o acesso. "
-            f"URL: {page.url}"
-        )
-
-    # ------------------------------------------------------------
-    # Dar tempo aos controles Telerik/ASP.NET.
-    # ------------------------------------------------------------
-
-    page.wait_for_timeout(
-        3000
-    )
-
-    # ------------------------------------------------------------
-    # Garantir que o container do RadGrid existe.
-    # ------------------------------------------------------------
-
-    seletor_tabela = (
-        "#ctl00_cph1_hgrSol_ctl00"
+        f"Acessando Grid: {url_grid}"
     )
 
     try:
-
-        page.wait_for_selector(
-            seletor_tabela,
-            state="visible",
-            timeout=30000,
+        page.goto(
+            url_grid,
+            wait_until="domcontentloaded",
+            timeout=60000,
         )
-
     except Exception as erro:
-
-        raise RuntimeError(
-            "A Minha Grid abriu, mas a tabela principal "
-            "não ficou visível: "
-            f"{erro}"
+        log(
+            f"Aviso durante acesso à Grid: {erro}"
         )
 
-    # ------------------------------------------------------------
-    # Não forçar um número mínimo de linhas aqui.
-    # A função localizar_solicitacao fará a leitura do DOM
-    # e dos mecanismos do Telerik.
-    # ------------------------------------------------------------
-
     try:
-
-        quantidade_rg = page.locator(
-            "#ctl00_cph1_hgrSol_ctl00 tr.rgRow, "
-            "#ctl00_cph1_hgrSol_ctl00 tr.rgAltRow"
-        ).count()
-
-    except Exception:
-
-        quantidade_rg = 0
+        page.locator("#cph1_txtSol").first.wait_for(state="visible", timeout=20000)
+    except Exception as error:
+        raise RuntimeError("EDESK_GRID_SEARCH_NOT_READY") from error
 
     log(
-        f"Linhas rgRow/rgAltRow após clique: {quantidade_rg}"
+        f"URL atual da Grid: {page.url}"
     )
-
-    log("")
-    log("============================================")
-    log("MINHA GRID ABERTA COM SUCESSO")
-    log("============================================")
-    log(
-        f"URL FINAL DA GRID: {page.url}"
-    )
-
-    return page
 
 
 # ================================================================
@@ -932,11 +511,11 @@ def instalar_monitor_requests(page):
                 if post_data:
                     log("POST DATA:")
                     log(post_data)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("monitor_request", exc)
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("monitor_request", exc)
 
     page.on(
         "request",
@@ -965,8 +544,8 @@ def criar_nova_pagina_grid(
 
     try:
         pagina_grid.bring_to_front()
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("criar_nova_pagina_grid", exc)
 
     instalar_monitor_requests(
         pagina_grid
@@ -1032,8 +611,8 @@ def fechar_pagina_sessao_antiga(
 
     try:
         pagina_grid.bring_to_front()
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("fechar_pagina_sessao_antiga", exc)
 
 
 # ================================================================
@@ -1694,8 +1273,8 @@ def abrir_trabalho(
 
     try:
         pagina_trabalho.bring_to_front()
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("abrir_trabalho", exc)
 
     log("")
     log("============================================================")
@@ -1704,6 +1283,115 @@ def abrir_trabalho(
     log(f"URL: {pagina_trabalho.url}")
 
     return pagina_trabalho
+
+
+# ================================================================
+# ABRIR COMENTÁRIO
+# ================================================================
+
+def abrir_solicitacao_para_comentario(page, context, linha, solicitacao, preaberta=None):
+    """Open the request directly; never enter a work or retroactive hours."""
+    try:
+        return abrir_trabalho_validado(
+            page, context, linha, solicitacao, '',
+            pagina_solicitacao_preaberta=preaberta,
+            abrir_retroativo=False, somente_solicitacao=True)
+    except Exception as error:
+        raise RuntimeError('EDESK_COMMENT_REQUEST_NOT_OPENED') from error
+
+
+def selecionar_aba_comentarios(page):
+    """Select the request's comments tab before opening a new comment."""
+    try:
+        aba = page.get_by_text(re.compile(r'^Comentários\s*(?:\(\d+\))?$'))
+        aba.wait_for(state='visible', timeout=20000)
+        aba.click(timeout=15000)
+    except Exception as error:
+        raise RuntimeError('EDESK_COMMENT_TAB_NOT_OPENED') from error
+
+
+def localizar_botao_comentario(page):
+    """Match the visible action by its label, regardless of generated ASP.NET ID."""
+    nome = re.compile(r'^Coment[aá]rio$', re.IGNORECASE)
+    botao = (page.get_by_role('button', name=nome)
+             .or_(page.get_by_role('link', name=nome))
+             .or_(page.locator('#cph1_BtCom:visible')))
+    try:
+        botao.wait_for(state='visible', timeout=20000)
+        if not botao.is_enabled():
+            raise RuntimeError('Comment action disabled')
+        return botao
+    except Exception as error:
+        raise RuntimeError('EDESK_COMMENT_BUTTON_NOT_FOUND') from error
+
+
+def abrir_comentario(page, context):
+    """Abre o popup de comentário e retorna (pagina, frame).
+
+    Mantém o contrato já utilizado pelo main(): o botão de comentários
+    é acionado na tela da solicitação e o frame é identificado pelo campo
+    de tipo de comentário (#popC_ddlTipCom).
+    """
+
+    log("")
+    log("============================================")
+    log("ABRINDO COMENTÁRIO")
+    log("============================================")
+
+    page.bring_to_front()
+    selecionar_aba_comentarios(page)
+
+    botao = localizar_botao_comentario(page)
+
+    paginas_antes = set(context.pages)
+    botao.click()
+    log("Botão Comentários clicado.")
+
+    inicio = time.time()
+    ultimo_erro = None
+
+    while time.time() - inicio < 20:
+        # O E-Desk pode abrir o comentário na própria página ou em popup.
+        paginas = list(context.pages)
+        paginas_novas = [p for p in paginas if p not in paginas_antes]
+        candidatos = paginas_novas + [p for p in paginas if p not in paginas_novas]
+
+        for pagina in candidatos:
+            try:
+                if pagina.is_closed():
+                    continue
+
+                # Primeiro verifica a própria página; em seguida, seus frames.
+                if pagina.locator("#popC_ddlTipCom").count() > 0:
+                    pagina.locator("#popC_ddlTipCom").wait_for(
+                        state="visible", timeout=2000
+                    )
+                    pagina.bring_to_front()
+                    log("Editor de comentário localizado na página.")
+                    return pagina, pagina
+
+                for frame in pagina.frames:
+                    try:
+                        campo_tipo = frame.locator("#popC_ddlTipCom")
+                        if campo_tipo.count() == 0:
+                            continue
+
+                        campo_tipo.wait_for(state="visible", timeout=2000)
+                        pagina.bring_to_front()
+                        log("Frame do comentário localizado com sucesso.")
+                        return pagina, frame
+                    except Exception as erro_frame:
+                        ultimo_erro = erro_frame
+            except Exception as erro_pagina:
+                ultimo_erro = erro_pagina
+
+        page.wait_for_timeout(300)
+
+    detalhe = f" Último erro: {ultimo_erro}" if ultimo_erro else ""
+    raise RuntimeError(
+        "O popup/frame de comentário não foi localizado após clicar em Comentários."
+        + detalhe
+    )
 
 
 # ================================================================
@@ -1798,25 +1486,23 @@ def preencher_comentario(
     # 3. PREPARAR TEXTO
     # ============================================================
 
-    texto_html = html.escape(
-        texto or ""
-    )
+    marcador_html = "[[EDESK_HTML]]"
+    texto_recebido = texto or ""
+    eh_html_pronto = texto_recebido.startswith(marcador_html)
 
-    texto_html = (
-        texto_html
-        .replace(
-            "\r\n",
-            "<br>",
+    if eh_html_pronto:
+        # HTML já foi montado pelo editor Flutter.
+        # O marcador é apenas de transporte e não entra no E-Desk.
+        texto_html = texto_recebido[len(marcador_html):]
+    else:
+        # Compatibilidade com chamadas antigas de texto simples.
+        texto_html = html.escape(texto_recebido)
+        texto_html = (
+            texto_html
+            .replace("\r\n", "<br>")
+            .replace("\n", "<br>")
+            .replace("\r", "<br>")
         )
-        .replace(
-            "\n",
-            "<br>",
-        )
-        .replace(
-            "\r",
-            "<br>",
-        )
-    )
 
     # ============================================================
     # 4. PREPARAR IMAGEM
@@ -1824,7 +1510,7 @@ def preencher_comentario(
 
     imagem_html = ""
 
-    if imagem_base64:
+    if imagem_base64 and not eh_html_pronto:
 
         try:
 
@@ -1924,11 +1610,11 @@ def preencher_comentario(
     # DEPOIS O TEXTO
     # ============================================================
 
-    html_final = (
-        imagem_html
-        + "<br>"
-        + texto_html
-    )
+    if eh_html_pronto:
+        # As imagens já estão incorporadas no documento na posição correta.
+        html_final = compact_comment_lists(texto_html)
+    else:
+        html_final = imagem_html + "<br>" + texto_html
 
     log(
         f"HTML final preparado: "
@@ -2266,7 +1952,7 @@ def preencher_comentario(
 # SALVAR COMENTÁRIO
 # ================================================================
 
-def salvar_comentario(frame):
+def salvar_comentario(frame, pagina):
 
     log("")
     log("============================================")
@@ -2292,17 +1978,134 @@ def salvar_comentario(frame):
         "Botão Salvar encontrado."
     )
 
-    botao_salvar.click()
+    requisicoes_salvar = set()
+    respostas_salvar = []
+    requisicoes_concluidas = set()
 
-    log(
-        "Botão Salvar clicado."
-    )
+    def registrar_conclusao(requisicao):
+        requisicoes_concluidas.add((requisicao.url, requisicao.post_data or ''))
 
-    time.sleep(3)
+    def quadro_fechado():
+        return pagina.is_closed() or getattr(frame, 'is_detached', lambda: False)()
 
-    log(
-        "Comentário enviado ao E-Desk."
-    )
+    def registrar_requisicao(requisicao):
+        if requisicao.method != "POST":
+            return
+
+        dados_post = parse_qs(
+            requisicao.post_data or "",
+            keep_blank_values=True,
+        )
+        targets = dados_post.get("__EVENTTARGET", [])
+        controles = [
+            chave
+            for chave in dados_post
+            if "BtAtu" in chave
+        ]
+
+        if not any("BtAtu" in alvo for alvo in targets) and not controles:
+            return
+
+        chave_requisicao = (
+            requisicao.url,
+            requisicao.post_data or "",
+        )
+        requisicoes_salvar.add(chave_requisicao)
+        log("POST do botão Salvar do comentário detectado.")
+
+    def registrar_resposta(resposta):
+        chave_requisicao = (
+            resposta.request.url,
+            resposta.request.post_data or "",
+        )
+        if chave_requisicao in requisicoes_salvar:
+            respostas_salvar.append(resposta)
+
+    # Context listeners survive the comment frame/page being disposed by Save.
+    browser_context = pagina.context
+    def pump_browser(milliseconds):
+        waiting = next((p for p in browser_context.pages if not p.is_closed()), None)
+        if waiting is None:
+            raise RuntimeError('A sessão do navegador fechou antes de concluir o comentário.')
+        try:
+            waiting.wait_for_timeout(milliseconds)
+        except PlaywrightError:
+            if not waiting.is_closed() or not any(not p.is_closed() for p in browser_context.pages):
+                raise
+
+    browser_context.on("request", registrar_requisicao)
+    browser_context.on("response", registrar_resposta)
+    browser_context.on("requestfinished", registrar_conclusao)
+    try:
+        try:
+            botao_salvar.click(timeout=15000)
+        except PlaywrightError:
+            # Closing during click's navigation wait is valid ONLY if the exact
+            # Save response was observed below. Never retry the comment POST.
+            if not requisicoes_salvar:
+                raise
+
+        inicio = time.time()
+        while not respostas_salvar and time.time() - inicio < 20:
+            # Saving may close the comment popup. Pump browser events through
+            # a surviving page instead of waiting on the disposed popup.
+            pump_browser(250)
+
+        if not respostas_salvar:
+            raise RuntimeError(
+                "Nenhuma resposta ao POST do botão Salvar do comentário "
+                "foi observada. O bot não repetirá o envio para evitar "
+                "duplicidade."
+            )
+
+        resposta = respostas_salvar[-1]
+        if not resposta.ok:
+            raise RuntimeError(
+                "O E-Desk retornou HTTP "
+                f"{resposta.status} ao salvar o comentário."
+            )
+
+        # response.text() has no timeout in Playwright's sync API. Reading a
+        # navigation response from a detached iframe can wait indefinitely.
+        # Pump events until the body finishes OR the saved editor closes first.
+        chave = (resposta.request.url, resposta.request.post_data or '')
+        limite = time.monotonic() + 10
+        while not quadro_fechado() and chave not in requisicoes_concluidas and time.monotonic() < limite:
+            pump_browser(100)
+        try:
+            if quadro_fechado():
+                texto_resposta = ''
+                log('Editor fechado após a resposta do Salvar; continuando ao percentual sem reler o quadro removido.')
+            elif chave not in requisicoes_concluidas:
+                raise RuntimeError('A resposta do Salvar não terminou. Confira o comentário antes de reenviar.')
+            else:
+                texto_resposta = resposta.text()
+        except PlaywrightError:
+            # A successful save response can execute window.close(), disposing
+            # its body before Playwright reads it. Keep the observed exact Save
+            # response; never click Save again just to retrieve that body.
+            if not quadro_fechado():
+                raise
+            texto_resposta = ''
+            log('A janela do comentário fechou após a resposta do Salvar. Continuando sem repetir o comentário.')
+        if "|error|" in texto_resposta.lower():
+            raise RuntimeError(
+                "O E-Desk retornou erro ASP.NET ao salvar o comentário: "
+                f"{texto_resposta[:500]}"
+            )
+
+        log(
+            "Resposta do E-Desk ao salvamento recebida: "
+            f"HTTP {resposta.status}."
+        )
+        log(
+            "A resposta HTTP não comprova, sozinha, a persistência "
+            "do comentário."
+        )
+    finally:
+        browser_context.remove_listener("request", registrar_requisicao)
+        browser_context.remove_listener("response", registrar_resposta)
+        browser_context.remove_listener("requestfinished", registrar_conclusao)
 
 
 # ================================================================
@@ -2407,7 +2210,7 @@ def modo_teste(
 # MAIN
 # ================================================================
 
-def main():
+def main(*, percentage_only=False):
 
     log("")
     log("============================================")
@@ -2420,15 +2223,7 @@ def main():
     # ============================================================
 
     dados = carregar_request()
-
-    edesk_email, edesk_senha = obter_credenciais_edesk(
-        dados
-    )
-
-    log(
-        "Credenciais E-Desk: "
-        f"{'DISPONÍVEIS' if edesk_email and edesk_senha else 'NÃO DISPONÍVEIS'}"
-    )
+    credenciais = obter_credenciais_edesk(dados)
 
     solicitacao = extrair_solicitacao(
         dados
@@ -2445,6 +2240,10 @@ def main():
     url = obter_url(
         dados
     )
+
+    percentual = parse_percentage(dados.get('percentualRealizado'))
+    percentage_targets = [] if percentage_only else parse_work_percentages(dados)
+    percentage_receipts = []
 
     tipo = obter_tipo_comentario(
         dados
@@ -2466,6 +2265,8 @@ def main():
             False,
         )
     )
+    if percentage_only and (percentual is None or not enviar):
+        raise ValueError('Informe a porcentagem e confirme a atualização do trabalho.')
 
     # ============================================================
     # LOG DOS DADOS
@@ -2516,26 +2317,29 @@ def main():
     # PLAYWRIGHT
     # ============================================================
 
-    with sync_playwright() as playwright:
+    with (nullcontext(globals()['_EDESK_BATCH_BROWSER'][0])
+          if '_EDESK_BATCH_BROWSER' in globals() else sync_playwright()) as playwright:
 
         log("")
         log(
             "Iniciando Chromium..."
         )
 
-        context = (
+        context = (globals()['_EDESK_BATCH_BROWSER'][1] if '_EDESK_BATCH_BROWSER' in globals() else
             playwright.chromium
             .launch_persistent_context(
                 user_data_dir=str(
                     PROFILE_PATH
                 ),
-                headless=False,
+                headless=HEADLESS,
                 args=[
                     "--start-maximized",
                 ],
                 viewport=None,
             )
         )
+
+        restore_session_cookies(context)
 
         log(
             "Chromium iniciado."
@@ -2546,7 +2350,10 @@ def main():
         # ========================================================
 
         if context.pages:
-            page = context.pages[0]
+            page = (next((p for p in context.pages if p != globals().get('_EDESK_BATCH_KEEPER') and not p.is_closed()), None)
+                    if '_EDESK_BATCH_BROWSER' in globals() else context.pages[0])
+            if page is None:
+                page = context.new_page()
         else:
             page = context.new_page()
 
@@ -2586,8 +2393,7 @@ def main():
 
             aguardar_login(
                 page,
-                email=edesk_email,
-                senha=edesk_senha,
+                credenciais=credenciais,
             )
 
         else:
@@ -2601,6 +2407,8 @@ def main():
         # ========================================================
         # GUID DA SESSÃO
         # ========================================================
+
+        save_session_cookies(context)
 
         guid_sessao = obter_guid_da_url(
             page.url
@@ -2626,23 +2434,14 @@ def main():
 
         page.bring_to_front()
 
-        page = acessar_minha_grid(
+        acessar_minha_grid(
             page,
             guid_sessao,
         )
 
         # ========================================================
-        # AGUARDAR A TABELA PRINCIPAL DA GRID
-        # ========================================================
-
-        page.locator(
-            "#ctl00_cph1_hgrSol_ctl00"
-        ).wait_for(
-            state="visible",
-            timeout=30000,
-        )
-
-        page.wait_for_timeout(1000)
+        # The request search is ready; the result table may be absent until
+        # a search is submitted. The validated search below waits for results.
 
         log("")
         log("============================================")
@@ -2664,42 +2463,26 @@ def main():
         # LOCALIZAR SOLICITAÇÃO
         # ========================================================
 
-        candidatos = localizar_solicitacao(
-            page,
-            solicitacao,
-        )
+        try:
+            pagina_grid, linha, preaberta = localizar_solicitacao_validada(
+                page, context, solicitacao)
+            if pagina_grid is None or (linha is None and preaberta is None):
+                raise RuntimeError("Request search returned no matching result")
+        except Exception as error:
+            raise RuntimeError("EDESK_COMMENT_REQUEST_NOT_FOUND") from error
+        page = abrir_solicitacao_para_comentario(
+            pagina_grid, context, linha, solicitacao, preaberta)
+        url_solicitacao_comentario = page.url
 
-        # ========================================================
-        # ABRIR TRABALHO
-        # ========================================================
-
-        pagina_trabalho = abrir_trabalho(
-            page,
-            context,
-            candidatos,
-            id_trabalho,
-        )
-
-        # ========================================================
-        # TELA DE TRABALHO
-        # ========================================================
-
-        if pagina_trabalho is None:
-
-            raise RuntimeError(
-                "Tela de trabalho não encontrada."
-            )
-
-        page = pagina_trabalho
-
-        log("")
-        log("============================================")
-        log("TELA DE TRABALHO ATIVA")
-        log("============================================")
-
-        log(
-            f"URL: {page.url}"
-        )
+        if percentage_only:
+            update_percentage_after_comment(page, context, url_solicitacao_comentario,
+                                            solicitacao, id_trabalho, percentual)
+            from send_progress import completed
+            completed('percentual')
+            print(json.dumps({'ok': True, 'operation': 'percentual',
+                              'percentual': str(percentual),
+                              'message': f'Percentual {percentual}% confirmado no trabalho. Nenhum comentário foi publicado.'}, ensure_ascii=False), flush=True)
+            return 0
 
         # ========================================================
         # ABRIR COMENTÁRIO
@@ -2729,9 +2512,33 @@ def main():
 
         if enviar:
 
-            salvar_comentario(
-                frame
-            )
+            def salvar_percentual():
+                update_work_percentages(percentage_targets,
+                    lambda work, value: update_percentage_after_comment(
+                        page, context, url_solicitacao_comentario,
+                        solicitacao, work, value), percentage_receipts)
+
+            try:
+                save_comment_then_percentage(
+                    lambda: salvar_comentario(frame, pagina_comentario),
+                    salvar_percentual,
+                    context=context if percentage_targets else None,
+                )
+            except RuntimeError as error:
+                if 'EDESK_PERCENTAGE_PENDING' in str(error):
+                    print(json.dumps({'ok': False, 'operation': 'comentarios',
+                        'commentSaved': True, 'percentageConfirmed': False,
+                        'percentageResults': percentage_receipts,
+                        'message': 'Comentário salvo; porcentagem não confirmada. Envie somente a porcentagem, sem repetir o comentário.'},
+                        ensure_ascii=False), flush=True)
+                raise
+            print(json.dumps({'ok': True, 'operation': 'comentarios',
+                'commentSaved': True, 'percentageConfirmed': bool(percentage_targets),
+                'percentageResults': percentage_receipts,
+                'percentual': str(percentual) if percentual is not None else None},
+                ensure_ascii=False), flush=True)
+            from send_progress import completed
+            completed('comment')
 
             log("")
             log("============================================")
@@ -2739,18 +2546,19 @@ def main():
             log("============================================")
 
             log(
-                "Comentário preenchido e salvo no E-Desk."
+                "O E-Desk respondeu ao pedido de salvamento do comentário."
             )
 
             log(
-                "Texto + imagem enviados."
+                "O conteúdo do comentário foi enviado no POST."
             )
 
             log(
                 "============================================"
             )
 
-            time.sleep(3)
+            if '_EDESK_BATCH_BROWSER' not in globals():
+                time.sleep(3)
 
             log("")
             log("============================================")
@@ -2806,6 +2614,8 @@ def main():
         log(
             "============================================"
         )
+
+        log("EDESK_TEST_READY")
 
         # ========================================================
         # CORREÇÃO IMPORTANTE:

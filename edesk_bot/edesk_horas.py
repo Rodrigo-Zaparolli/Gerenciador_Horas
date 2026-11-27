@@ -14,7 +14,12 @@ from urllib.parse import (
 )
 
 from playwright.sync_api import sync_playwright
+from send_progress import observe_log, hour_event, stage
+from operation_log import emit_log, log_ignored_exception
+from hour_receipt import read_hours, deliver_hours, GRID_DIAGNOSTIC_SCRIPT
+from work_selection import resolve_work_selection
 
+from config import restore_session_cookies, save_session_cookies
 from config import (
     PROFILE_DIR,
     SCREENSHOTS_DIR,
@@ -30,6 +35,10 @@ LOGS_PATH = BASE_DIR / LOGS_DIR
 PROFILE_PATH.mkdir(parents=True, exist_ok=True)
 SCREENSHOTS_PATH.mkdir(parents=True, exist_ok=True)
 LOGS_PATH.mkdir(parents=True, exist_ok=True)
+
+RUN_LOG_PATH = LOGS_PATH / (
+    f"edesk_horas_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}.log"
+)
 
 SELETORES_EMAIL_LOGIN = [
     "input[placeholder='nome@exemplo.com']",
@@ -57,7 +66,14 @@ SELETORES_ENTRAR_LOGIN = [
 ]
 
 def log(mensagem):
-    print(f"[E-Desk][Horas] {mensagem}", flush=True)
+    observe_log(mensagem)
+    emit_log(mensagem, '[E-Desk][Horas]', RUN_LOG_PATH)
+
+_EXCECOES_IGNORADAS = set()
+
+
+def log_ignorado(contexto, exc):
+    log_ignored_exception(log, contexto, exc, _EXCECOES_IGNORADAS)
 
 def carregar_request():
     if len(sys.argv) < 2:
@@ -79,6 +95,8 @@ def carregar_request():
         credenciais_log = dict(credenciais_log)
         if "senha" in credenciais_log:
             credenciais_log["senha"] = "*** OCULTA ***"
+        if "email" in credenciais_log:
+            credenciais_log["email"] = "*** OCULTO ***"
         dados_log["edeskCredenciais"] = credenciais_log
 
     log("")
@@ -423,8 +441,8 @@ def obter_credenciais_edesk(dados):
         return None
 
     log("Credenciais E-Desk disponíveis para login automático.")
-    log(f"E-mail disponível: SIM | {email}")
-    log(f"Senha disponível: SIM | {len(senha)} caracteres")
+    log("E-mail disponível: SIM | [OCULTO]")
+    log('Credenciais disponiveis para login.')
 
     return {
         "email": email,
@@ -441,10 +459,10 @@ def localizar_elemento_visivel(page, seletores):
                 try:
                     if elemento.is_visible():
                         return elemento
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as exc:
+                    log_ignorado("localizar_elemento_visivel", exc)
+        except Exception as exc:
+            log_ignorado("localizar_elemento_visivel", exc)
 
     try:
         frames = list(page.frames)
@@ -461,10 +479,10 @@ def localizar_elemento_visivel(page, seletores):
                     try:
                         if elemento.is_visible():
                             return elemento
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+                    except Exception as exc:
+                        log_ignorado("localizar_elemento_visivel", exc)
+        except Exception as exc:
+            log_ignorado("localizar_elemento_visivel", exc)
 
     return None
 
@@ -472,8 +490,8 @@ def login_confirmado(page):
     try:
         if "/Portal/PortalAtendente.aspx" in page.url:
             return True
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("login_confirmado", exc)
 
     try:
         for seletor in ["#cph1_BtCom", "#cph1_txtSol"]:
@@ -484,8 +502,8 @@ def login_confirmado(page):
                         return True
                 except Exception:
                     return True
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("login_confirmado", exc)
 
     return False
 
@@ -494,8 +512,8 @@ def tela_login_detectada(page):
         senha = localizar_elemento_visivel(page, SELETORES_SENHA_LOGIN)
         if senha is not None:
             return True
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("tela_login_detectada", exc)
 
     try:
         url = (page.url or "").lower()
@@ -536,8 +554,8 @@ def tentar_login_automatico(page, credenciais):
             campo_email = localizar_elemento_visivel(page, SELETORES_EMAIL_LOGIN)
             if campo_email is not None:
                 break
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("tentar_login_automatico", exc)
         time.sleep(0.5)
 
     if campo_email is None:
@@ -560,8 +578,8 @@ def tentar_login_automatico(page, credenciais):
             campo_senha = localizar_elemento_visivel(page, SELETORES_SENHA_LOGIN)
             if campo_senha is not None:
                 break
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("tentar_login_automatico", exc)
         time.sleep(0.5)
 
     if campo_senha is None:
@@ -584,8 +602,8 @@ def tentar_login_automatico(page, credenciais):
             botao_entrar = localizar_elemento_visivel(page, SELETORES_ENTRAR_LOGIN)
             if botao_entrar is not None:
                 break
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("tentar_login_automatico", exc)
         time.sleep(0.5)
 
     try:
@@ -614,8 +632,8 @@ def tentar_login_automatico(page, credenciais):
             if login_confirmado(page):
                 log("LOGIN AUTOMÁTICO CONFIRMADO.")
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("tentar_login_automatico", exc)
         time.sleep(1)
 
     log("LOGIN AUTOMÁTICO NÃO FOI CONFIRMADO.")
@@ -645,8 +663,8 @@ def aguardar_login(page, credenciais=None, timeout_segundos=300):
             if url_atual != ultimo_url:
                 log(f"URL atual: {url_atual}")
                 ultimo_url = url_atual
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("aguardar_login", exc)
 
         if login_confirmado(page):
             log("AUTENTICAÇÃO CONFIRMADA.")
@@ -682,7 +700,7 @@ def acessar_minha_grid(page, guid=None):
     except Exception as erro:
         log(f"Aviso durante acesso à Grid: {erro}")
 
-    page.wait_for_timeout(4000)
+    page.locator("#cph1_txtSol").first.wait_for(state="visible", timeout=20000)
     log(f"URL atual da Grid: {page.url}")
 
 def instalar_monitor_requests(page):
@@ -697,11 +715,11 @@ def instalar_monitor_requests(page):
             ]
             if not any(pagina in url for pagina in paginas_interesse):
                 return
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("instalar_monitor_requests", exc)
     page.on("request", monitor_request)
 
-def localizar_solicitacao(page, numero_solicitacao, atividade_alvo=""):
+def localizar_solicitacao(page, context, numero_solicitacao, atividade_alvo=""):
     numero_solicitacao = str(numero_solicitacao or "").strip()
     atividade_alvo = str(atividade_alvo or "").strip()
 
@@ -713,6 +731,10 @@ def localizar_solicitacao(page, numero_solicitacao, atividade_alvo=""):
     log(f"Atividade alvo: {atividade_alvo or '[NÃO INFORMADA]'}")
 
     seletor_tabela = "#ctl00_cph1_hgrSol_ctl00"
+
+    # Guardamos o estado das páginas antes da pesquisa. O E-Desk pode manter
+    # a Grid na página atual, abrir outra página ou navegar a página atual.
+    paginas_antes = {id(p): (p.url or "") for p in context.pages if not p.is_closed()}
 
     try:
         campo = page.locator("#cph1_txtSol").first
@@ -727,31 +749,102 @@ def localizar_solicitacao(page, numero_solicitacao, atividade_alvo=""):
         try:
             botao.click(force=True, timeout=10000)
         except Exception:
-            campo.press("Enter")
-
-        inicio = time.time()
-        while time.time() - inicio < 25:
-            try:
-                page.wait_for_timeout(400)
-                tabela = page.locator(seletor_tabela).first
-                if tabela.count() and numero_solicitacao in tabela.inner_text(timeout=3000):
-                    break
-            except Exception:
-                pass
-
-        log(f"URL após pesquisa: {page.url}")
+            # O clique pode ter enviado o postback antes de o Playwright
+            # reportar uma falha. Não reenviamos a pesquisa com Enter, pois
+            # isso pode abrir a mesma solicitação uma segunda vez.
+            log(
+                "O clique da pesquisa retornou erro; aguardando o resultado "
+                "sem reenviar o formulário."
+            )
     except Exception as erro:
         log(f"Erro ao pesquisar solicitação: {erro}")
-        return None
+        return None, None, None
+
+    # O E-Desk pode manter o resultado na Grid OU abrir Solicitação.aspx
+    # automaticamente ao pesquisar. Quando a Solicitação já foi aberta,
+    # ela deve ser reaproveitada; não executamos um segundo clique na Grid.
+    pagina_grid = None
+    pagina_solicitacao_preaberta = None
+    inicio = time.time()
+    urls_vistas = set()
+
+    while time.time() - inicio < 25:
+        for pagina in list(context.pages):
+            try:
+                if pagina.is_closed():
+                    continue
+
+                url_atual = pagina.url or ""
+                chave_url = f"{id(pagina)}|{url_atual}"
+                if chave_url not in urls_vistas:
+                    log(f"Página observada após pesquisa: {url_atual}")
+                    urls_vistas.add(chave_url)
+
+                if eh_solicitacao(url_atual):
+                    pagina_nova = id(pagina) not in paginas_antes
+                    pagina_navegou = (
+                        id(pagina) in paginas_antes
+                        and paginas_antes[id(pagina)] != url_atual
+                    )
+                    if pagina_nova or pagina_navegou:
+                        pagina_solicitacao_preaberta = pagina
+                        break
+
+                tabela_candidata = pagina.locator(seletor_tabela).first
+                if tabela_candidata.count() == 0:
+                    continue
+
+                texto_tabela = tabela_candidata.inner_text(timeout=1500)
+                if numero_solicitacao not in texto_tabela:
+                    continue
+
+                pagina_grid = pagina
+                # Examine também as abas seguintes: a pesquisa pode ter
+                # aberto a solicitação enquanto a Grid continua visível.
+            except Exception:
+                continue
+
+        if pagina_solicitacao_preaberta is not None:
+            break
+        if pagina_grid is not None:
+            abas_carregando = any(
+                id(p) not in paginas_antes
+                and not p.is_closed()
+                and (p.url or "") in ("", "about:blank")
+                for p in context.pages
+            )
+            if not abas_carregando and time.time() - inicio >= 2:
+                break
+        time.sleep(0.4)
+
+    if pagina_solicitacao_preaberta is not None:
+        log(
+            "A pesquisa abriu Solicitação.aspx automaticamente. "
+            "A página será reutilizada sem novo clique na Grid."
+        )
+        pagina_solicitacao_preaberta._edesk_search_snapshot = paginas_antes
+        return page, None, pagina_solicitacao_preaberta
+
+    if pagina_grid is None:
+        log(f"URL da página original após pesquisa: {page.url}")
+        log("Nenhuma página com a Grid e a solicitação pesquisada foi encontrada.")
+        return None, None, None
+
+    if pagina_grid is not page:
+        log("Resultado da pesquisa localizado em outra página do navegador.")
+    elif paginas_antes.get(id(page), "") != (page.url or ""):
+        log("A página original navegou durante a pesquisa e continuou sendo a Grid válida.")
+
+    log(f"URL da Grid válida após pesquisa: {pagina_grid.url}")
 
     try:
-        tabela = page.locator(seletor_tabela).first
+        tabela = pagina_grid.locator(seletor_tabela).first
         tabela.wait_for(state="visible", timeout=15000)
     except Exception as erro:
-        log(f"Grid não ficou visível após a pesquisa: {erro}")
-        return None
+        log(f"Grid válida não ficou visível após a pesquisa: {erro}")
+        return None, None, None
 
-    linhas = page.locator(
+    linhas = pagina_grid.locator(
         f"{seletor_tabela} tr.rgRow, {seletor_tabela} tr.rgAltRow"
     )
     candidatos = []
@@ -788,7 +881,7 @@ def localizar_solicitacao(page, numero_solicitacao, atividade_alvo=""):
 
     if not candidatos:
         log(f"Solicitação {numero_solicitacao} não encontrada após usar Pesquisar.")
-        return None
+        return None, None, None
 
     def normalizar(valor):
         valor = str(valor or "").lower()
@@ -833,9 +926,10 @@ def localizar_solicitacao(page, numero_solicitacao, atividade_alvo=""):
     log(f"Índice: {indice}")
     log(f"Texto: {texto_linha}")
     log(f"Ocorrências: {len(candidatos)}")
-    return linha
+    return pagina_grid, linha, None
 
-def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
+
+def abrir_trabalho_na_solicitacao(page, context, numero_solicitacao, id_trabalho):
     log("")
     log("=" * 60)
     log("ABRINDO TRABALHO NA ABA TRABALHOS")
@@ -845,6 +939,33 @@ def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
     if not id_trabalho:
         log("ID do trabalho não informado.")
         return None
+
+    def wait_work_ui_ready():
+        page.wait_for_load_state('domcontentloaded', timeout=15000)
+        page.wait_for_function('''() => {
+            const manager = window.Sys?.WebForms?.PageRequestManager?.getInstance?.();
+            return document.readyState !== 'loading' && !manager?.get_isInAsyncPostBack?.();
+        }''', timeout=15000)
+
+    try:
+        wait_work_ui_ready()
+        table = page.locator('#cph1_gvwTra')
+        if not table.count() or not table.first.is_visible():
+            tabs = page.get_by_text(re.compile(r'^Trabalhos\s*(?:\(\d+\))?$'))
+            deadline = time.monotonic() + 15
+            visible_tabs = []
+            while time.monotonic() < deadline:
+                visible_tabs = [tab for tab in tabs.all() if tab.is_visible()]
+                if visible_tabs:
+                    break
+                page.wait_for_timeout(100)
+            if len(visible_tabs) != 1:
+                raise RuntimeError('Aba Trabalhos ausente ou ambígua.')
+            visible_tabs[0].click(timeout=15000)
+        wait_work_ui_ready()
+        table.first.wait_for(state='visible', timeout=15000)
+    except Exception as error:
+        raise RuntimeError('EDESK_WORK_TAB_NOT_OPENED') from error
 
     seletor_aba = "#cph1_rpvTrabalhos"
     try:
@@ -861,51 +982,20 @@ def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
         log(f"Tabela de trabalhos não visível: {erro}")
         return None
 
-    linhas = tabela.locator("tr")
-    quantidade = linhas.count()
-    log(f"Linhas encontradas na tabela de trabalhos: {quantidade}")
-
-    linha_alvo = None
-    for i in range(quantidade):
-        linha = linhas.nth(i)
-        try:
-            celulas = linha.locator("td")
-            if celulas.count() < 2:
-                continue
-            valor_id = celulas.nth(1).inner_text().strip()
-            log(f"LINHA {i} - ID E-DESK VISÍVEL: {valor_id}")
-            if valor_id == id_trabalho:
-                linha_alvo = linha
-                log(f"Trabalho {id_trabalho} encontrado pelo ID exato na linha {i}.")
-                break
-        except Exception:
-            continue
-
-    if linha_alvo is None:
-        log("")
-        log("============================================================")
-        log("ID EXATO NÃO ENCONTRADO")
-        log("============================================================")
-        log(f"ID recebido do Flutter: {id_trabalho}")
+    alvo = None
+    limite = time.monotonic() + 10
+    while time.monotonic() < limite:
+        wait_work_ui_ready()
+        alvo = resolve_work_selection(tabela, id_trabalho)
+        if alvo is not None:
+            break
+        page.wait_for_timeout(200)
+    if alvo is None:
+        log(f"Trabalho relativo {id_trabalho} nao localizado na tabela de trabalhos.")
         return None
 
-    celulas_selecao = linha_alvo.locator('td[onclick*="btnSelTra"]')
-    if celulas_selecao.count() == 0:
-        log("A linha encontrada não possui td com btnSelTra.")
-        try:
-            elementos = linha_alvo.locator('[onclick*="btnSelTra"]')
-            if elementos.count() > 0:
-                celulas_selecao = elementos
-        except Exception:
-            pass
-
-    if celulas_selecao.count() == 0:
-        log("Nenhum elemento de seleção btnSelTra encontrado.")
-        return None
-
-    alvo = celulas_selecao.first
     try:
-        onclick = alvo.get_attribute("onclick") or ""
+        onclick = alvo.get_attribute("onclick") or alvo.get_attribute("href") or ""
     except Exception:
         onclick = ""
 
@@ -920,19 +1010,25 @@ def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
         log(f"EVENT ARGUMENT: {postback_match.group(2)}")
 
     log("Executando clique original do botão de seleção...")
-    try:
-        alvo.scroll_into_view_if_needed(timeout=5000)
-    except Exception:
-        pass
+
+    # Snapshot antes do clique: evita capturar Trabalho.aspx antigo de outro ciclo.
+    paginas_antes = {id(p): (p.url or "") for p in context.pages if not p.is_closed()}
+    url_solicitacao_antes = page.url or ""
 
     try:
-        alvo.click(timeout=15000, force=True)
+        alvo.scroll_into_view_if_needed(timeout=5000)
+    except Exception as exc:
+        log_ignorado("abrir_trabalho_na_solicitacao", exc)
+
+    try:
+        # Let Playwright wait for an actionable control. Forcing the click can
+        # hit a disabled/covered initial control before the Ajax page is ready.
+        alvo.click(timeout=15000)
     except Exception as erro:
         log(f"Erro no clique do btnSelTra: {erro}")
         return None
 
     log("Clique executado.")
-    page.wait_for_timeout(1500)
     log("Aguardando abertura de Trabalho.aspx...")
 
     inicio = time.time()
@@ -948,11 +1044,28 @@ def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
                     log(f"URL durante abertura do trabalho: {url_atual}")
                     urls_vistas.add(url_atual)
 
-                if eh_trabalho(url_atual):
+                # Aceita somente a própria Solicitação que navegou para Trabalho
+                # ou uma página nova criada por ESTE clique.
+                pagina_nova = id(pagina) not in paginas_antes
+                pagina_atual_navegou = (
+                    pagina is page
+                    and url_atual != url_solicitacao_antes
+                )
+
+                if eh_trabalho(url_atual) and (pagina_nova or pagina_atual_navegou):
+                    if not validar_tela_trabalho(
+                        pagina, numero_solicitacao, id_trabalho, selecao_confirmada=True
+                    ):
+                        continue
+
                     log("")
                     log("****************************************")
                     log("TRABALHO ABERTO COM SUCESSO")
                     log("****************************************")
+                    log(
+                        "SOLICITAÇÃO/TRABALHO CONFIRMADO: "
+                        f"{numero_solicitacao}/{id_trabalho}"
+                    )
                     log(f"URL: {url_atual}")
                     log("")
                     return pagina
@@ -960,16 +1073,108 @@ def abrir_trabalho_na_solicitacao(page, context, id_trabalho):
                 continue
 
         try:
-            if eh_trabalho(page.url):
+            if eh_trabalho(page.url) and validar_tela_trabalho(
+                page, numero_solicitacao, id_trabalho, selecao_confirmada=True
+            ):
                 return page
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("abrir_trabalho_na_solicitacao", exc)
 
-        time.sleep(0.5)
+        # Keep Playwright's event dispatch alive: a normal Python sleep can
+        # leave a delayed link/popup navigation invisible until this loop ends.
+        page.wait_for_timeout(200)
 
     log("Tempo limite aguardando Trabalho.aspx.")
     log(f"URL atual: {page.url}")
     return None
+
+def validar_tela_trabalho(pagina, numero_solicitacao, id_trabalho, *, selecao_confirmada=False):
+    """
+    Confirma que Trabalho.aspx corresponde exatamente à chave
+    Solicitação/Trabalho recebida do Flutter (ex.: 2265173/4).
+    """
+    numero_solicitacao = str(numero_solicitacao or "").strip()
+    id_trabalho = str(id_trabalho or "").strip()
+    referencia_esperada = f"{numero_solicitacao}/{id_trabalho}"
+
+    if pagina is None:
+        return False
+
+    try:
+        if pagina.is_closed() or not eh_trabalho(pagina.url):
+            return False
+    except Exception:
+        return False
+
+    # Valida pelos parâmetros da URL, quando o E-Desk os fornece.
+    try:
+        dados_url = extrair_dados_url_trabalho(pagina.url)
+        solicitacao_url = str(dados_url.get("solicitacao", "") or "").strip()
+        trabalho_url = str(dados_url.get("id_trabalho", "") or "").strip()
+
+        if (
+            solicitacao_url
+            and trabalho_url
+            and solicitacao_url == numero_solicitacao
+            and trabalho_url == id_trabalho
+        ):
+            log(f"Trabalho.aspx validado pela URL: {referencia_esperada}")
+            return True
+    except Exception as exc:
+        log_ignorado("validar_tela_trabalho", exc)
+
+    # Confirma pela informação visual "Solicitação/Trabalho 2265173/4".
+    try:
+        corpo = pagina.locator("body").inner_text(timeout=5000)
+        corpo_compacto = re.sub(r"\s+", " ", corpo or "")
+        padrao = re.compile(
+            rf"Solicita[cç][aã]o\s*/\s*Trabalho\s*:?\s*"
+            rf"{re.escape(numero_solicitacao)}\s*/\s*{re.escape(id_trabalho)}(?!\d)",
+            re.IGNORECASE,
+        )
+
+        if padrao.search(corpo_compacto):
+            log(f"Trabalho.aspx validado pelo texto da tela: {referencia_esperada}")
+            return True
+
+        # The original selected row may identify the stage by Ordem, while the
+        # opened work displays another human-readable work reference. Accept
+        # this mapping only following that exact row selection, in a fresh page
+        # from the click, with matching request and a unique labeled Ordem.
+        shown = re.search(r'Solicita[cç][aã]o\s*/\s*Trabalho\s*:?\s*(\d+)\s*/\s*(\d+)(?!\d)',
+                          corpo_compacto, re.IGNORECASE)
+        previous = getattr(pagina, '_edesk_validated_selection', None)
+        actual_id = str(extrair_dados_url_trabalho(pagina.url).get('id_trabalho', '') or '')
+        identity = (numero_solicitacao, id_trabalho, shown[2] if shown else '', actual_id)
+        if shown and actual_id and shown[1] == numero_solicitacao and (selecao_confirmada or previous == identity):
+            orders = pagina.evaluate(r'''() => {
+              const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+              const visible = e => !!(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+              const values=[];
+              for(const label of document.querySelectorAll('label,td,span')) {
+                if(!visible(label) || norm(label.textContent)!=='ordem')continue;
+                const control=label.control;
+                if(control && visible(control)) { values.push(control.value.trim()); continue; }
+                const scope=label.closest('tr');
+                if(!scope)continue;
+                const inputs=[...scope.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"]),select')].filter(visible);
+                if(inputs.length===1)values.push(inputs[0].value.trim());
+              }
+              return [...new Set(values)];
+            }''')
+            if orders == [id_trabalho]:
+                pagina._edesk_validated_selection = identity
+                log(f'Trabalho validado pela linha selecionada e Ordem {id_trabalho}; referencia exibida {shown[1]}/{shown[2]}.')
+                return True
+    except Exception as erro:
+        log(f"Aviso ao validar Solicitação/Trabalho na tela: {erro}")
+
+    log(
+        "Trabalho.aspx rejeitado: a tela não confirmou "
+        f"Solicitação/Trabalho {referencia_esperada}."
+    )
+    return False
+
 
 def abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho):
     log("")
@@ -990,12 +1195,10 @@ def abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho):
     log(f"ID TRABALHO E-DESK: {id_trabalho}")
 
     if not guid:
-        log("GUID não encontrado.")
-        return pagina_trabalho
+        raise RuntimeError('Não foi possível abrir o retroativo: sessão do trabalho não identificada.')
 
     if not id_trabalho:
-        log("ID do trabalho E-Desk não encontrado.")
-        return pagina_trabalho
+        raise RuntimeError('Não foi possível abrir o retroativo: identificador do trabalho ausente.')
 
     parametros = {
         "GUID": guid,
@@ -1010,9 +1213,8 @@ def abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho):
 
     try:
         pagina_trabalho.goto(url_retroativo, wait_until="domcontentloaded", timeout=30000)
-        pagina_trabalho.wait_for_timeout(2500)
-
         if eh_trabalho_retroativo(pagina_trabalho.url):
+            pagina_trabalho.locator('#cph1_txtDatTem').wait_for(state='visible', timeout=20000)
             log("")
             log("****************************************")
             log("TELA TRABALHO RETROATIVO ABERTA COM SUCESSO")
@@ -1023,7 +1225,7 @@ def abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho):
     except Exception as erro:
         log(f"Erro ao abrir TrabalhoRetroativo: {erro}")
 
-    return pagina_trabalho
+    raise RuntimeError('Não foi possível abrir o formulário de horas retroativas. Confira a sessão e as permissões no E-Desk.')
 
 def salvar_mapeamento(dados):
     arquivo = LOGS_PATH / "mapeamento_trabalho_cmd.json"
@@ -1039,10 +1241,22 @@ def salvar_mapeamento(dados):
         registros.append(dados)
         with arquivo.open("w", encoding="utf-8") as f:
             json.dump(registros, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("salvar_mapeamento", exc)
 
-def abrir_trabalho(page, context, linha_grid, numero_solicitacao, id_trabalho):
+def fechar_solicitacoes_duplicadas(context, selecionada, principal, snapshot):
+    for candidata in list(context.pages):
+        if candidata is selecionada or candidata is principal or id(candidata) in snapshot:
+            continue
+        try:
+            if (not candidata.is_closed() and eh_solicitacao(candidata.url)
+                    and candidata.url == selecionada.url):
+                candidata.close()
+        except Exception as exc:
+            log_ignorado("fechar_solicitacoes_duplicadas", exc)
+
+
+def abrir_trabalho(page, context, linha_grid, numero_solicitacao, id_trabalho, pagina_solicitacao_preaberta=None, abrir_retroativo=True, somente_solicitacao=False, validar_solicitacao=None):
     id_trabalho = str(id_trabalho).strip()
     numero_solicitacao = str(numero_solicitacao).strip()
 
@@ -1057,231 +1271,225 @@ def abrir_trabalho(page, context, linha_grid, numero_solicitacao, id_trabalho):
     if not guid:
         raise RuntimeError("GUID da sessão não encontrado antes de abrir solicitação.")
 
-    if linha_grid is None:
-        raise RuntimeError(f"A linha da solicitação {numero_solicitacao} não foi encontrada.")
+    if linha_grid is None and pagina_solicitacao_preaberta is None:
+        raise RuntimeError(
+            f"A linha da solicitação {numero_solicitacao} não foi encontrada "
+            "e nenhuma Solicitação.aspx foi aberta pela pesquisa."
+        )
 
-    paginas_antes = set(id(pagina) for pagina in context.pages)
+    # Snapshot completo. A partir daqui só aceitamos uma Solicitação que seja
+    # criada ou navegada pela ação DESTE ciclo. Nunca reutilizamos uma aba
+    # Solicitação.aspx antiga deixada por uma hora/trabalho anterior.
+    paginas_antes = {id(p): (p.url or "") for p in context.pages if not p.is_closed()}
+    url_grid_antes = page.url or ""
+    pagina_solicitacao = pagina_solicitacao_preaberta
 
-    log("Tentando abrir a Solicitação pela linha da Grid...")
-    try:
-        linha_grid.scroll_into_view_if_needed()
-        page.wait_for_timeout(300)
-        linha_grid.dblclick(delay=100, timeout=10000)
-    except Exception as erro:
-        log(f"Aviso ao clicar na linha da solicitação: {erro}")
-
-    inicio = time.time()
-    pagina_solicitacao = None
-
-    while time.time() - inicio < 10:
-        for pagina in context.pages:
+    def contem_trabalho_esperado(pagina):
+        if somente_solicitacao:
+            if not eh_solicitacao(pagina.url):
+                return False
+            if validar_solicitacao is not None:
+                validar_solicitacao(pagina)
+                return True
+            pagina.get_by_text(re.compile(r'^Coment\u00e1rios\s*(?:\(\d+\))?$')).wait_for(state='visible', timeout=20000)
+            return True
+        inicio = time.time()
+        while time.time() - inicio < 15:
             try:
-                if pagina.is_closed():
-                    continue
-                if eh_solicitacao(pagina.url):
-                    pagina_solicitacao = pagina
-                    break
+                tabela = pagina.locator(
+                    "#cph1_rpvTrabalhos #cph1_gvwTra"
+                ).first
+                if tabela.count() and resolve_work_selection(tabela, id_trabalho) is not None:
+                    return True
+            except Exception as exc:
+                log_ignorado("abrir_trabalho", exc)
+
+            try:
+                pagina.wait_for_timeout(250)
             except Exception:
-                pass
-        if pagina_solicitacao:
-            break
-        time.sleep(0.5)
+                return False
 
-    if not pagina_solicitacao:
-        log("Clique na linha não abriu a Solicitação.aspx.")
-        log("Procurando elemento clicável dentro da linha...")
-        elementos_clicaveis = []
+        return False
 
-        try:
-            elementos = linha_grid.locator("a, td[onclick], span[onclick], input, img")
-            quantidade = elementos.count()
-            log(f"Elementos clicáveis encontrados na linha: {quantidade}")
-
-            for i in range(quantidade):
-                elemento = elementos.nth(i)
+    def capturar_solicitacao_deste_ciclo(timeout_segundos):
+        inicio = time.time()
+        paginas_em_branco_observadas = set()
+        while time.time() - inicio < timeout_segundos:
+            for pagina in list(context.pages):
                 try:
-                    texto = elemento.inner_text(timeout=500).strip()
-                except Exception:
-                    texto = ""
-
-                try:
-                    href = elemento.get_attribute("href") or ""
-                except Exception:
-                    href = ""
-
-                try:
-                    onclick = elemento.get_attribute("onclick") or ""
-                except Exception:
-                    onclick = ""
-
-                descricao = f"Elemento {i} | texto={texto} | href={href} | onclick={onclick}"
-                log(descricao[:1000])
-                elementos_clicaveis.append((elemento, texto, href, onclick))
-        except Exception as erro:
-            log(f"Erro ao procurar elemento clicável: {erro}")
-
-        candidatos = []
-        for item in elementos_clicaveis:
-            elemento, texto, href, onclick = item
-            texto_completo = f"{texto} {href} {onclick}".lower()
-            if "solicitacao.aspx" in texto_completo:
-                candidatos.insert(0, item)
-            elif numero_solicitacao.lower() in texto_completo:
-                candidatos.append(item)
-
-        candidatos.extend([item for item in elementos_clicaveis if item not in candidatos])
-
-        for item in candidatos:
-            elemento, texto, href, onclick = item
-            try:
-                log("Tentando clicar elemento da solicitação...")
-                elemento.scroll_into_view_if_needed(timeout=3000)
-                elemento.click(timeout=7000, force=True)
-
-                inicio = time.time()
-                while time.time() - inicio < 8:
-                    for pagina in context.pages:
-                        try:
-                            if pagina.is_closed():
-                                continue
-                            if eh_solicitacao(pagina.url):
-                                pagina_solicitacao = pagina
-                                break
-                        except Exception:
-                            continue
-                    if pagina_solicitacao:
-                        break
-                    time.sleep(0.5)
-
-                if pagina_solicitacao:
-                    break
-            except Exception as erro:
-                log(f"Falha no elemento: {erro}")
-
-    if not pagina_solicitacao:
-        log("Nenhum elemento da linha abriu a solicitação.")
-        log("Tentando localizar link da solicitação pelo número...")
-        try:
-            links = page.locator("a")
-            quantidade_links = links.count()
-
-            for i in range(quantidade_links):
-                link = links.nth(i)
-                try:
-                    texto = link.inner_text(timeout=500).strip()
-                except Exception:
-                    texto = ""
-
-                try:
-                    href = link.get_attribute("href") or ""
-                except Exception:
-                    href = ""
-
-                if numero_solicitacao not in texto and numero_solicitacao not in href:
-                    continue
-
-                log(f"Link candidato encontrado: texto={texto} href={href}")
-                try:
-                    link.click(timeout=7000, force=True)
-                except Exception:
-                    continue
-
-                inicio = time.time()
-                while time.time() - inicio < 8:
-                    for pagina in context.pages:
-                        try:
-                            if pagina.is_closed():
-                                continue
-                            if eh_solicitacao(pagina.url):
-                                pagina_solicitacao = pagina
-                                break
-                        except Exception:
-                            continue
-                    if pagina_solicitacao:
-                        break
-                    time.sleep(0.5)
-
-                if pagina_solicitacao:
-                    break
-        except Exception as erro:
-            log(f"Erro procurando link global: {erro}")
-
-    if not pagina_solicitacao:
-        log("Tentando comando interno do Telerik RadGrid na linha escolhida...")
-        try:
-            resultado_telerik = page.evaluate(
-                """
-                (rowId) => {
-                    const grid = window.$find ? window.$find('ctl00_cph1_hgrSol') : null;
-                    if (!grid || !grid.get_masterTableView) {
-                        return {sucesso:false, erro:'RadGrid não encontrado'};
-                    }
-                    const view = grid.get_masterTableView();
-                    const itens = view.get_dataItems ? view.get_dataItems() : [];
-                    for (let i = 0; i < itens.length; i++) {
-                        const item = itens[i];
-                        let el = null;
-                        try { el = item.get_element(); } catch (_) {}
-                        if (!el || el.id !== rowId) continue;
-                        let itemIndex = i;
-                        try { itemIndex = item.get_itemIndex(); } catch (_) {}
-                        try {
-                            if (item.set_selected) item.set_selected(true);
-                        } catch (_) {}
-                        try {
-                            if (view.fireCommand) {
-                                view.fireCommand('Select', String(itemIndex));
-                                return {sucesso:true, metodo:'fireCommand Select', itemIndex:itemIndex};
-                            }
-                        } catch (e) {
-                            return {sucesso:false, erro:String(e), itemIndex:itemIndex};
-                        }
-                        return {sucesso:false, erro:'fireCommand indisponível', itemIndex:itemIndex};
-                    }
-                    return {sucesso:false, erro:'Linha não localizada nos dataItems'};
-                }
-                """,
-                linha_grid.get_attribute("id") or "",
-            )
-            log(f"Resultado Telerik: {resultado_telerik}")
-            inicio = time.time()
-            while time.time() - inicio < 12:
-                for pagina in context.pages:
-                    try:
-                        if pagina.is_closed():
-                            continue
-                        if eh_solicitacao(pagina.url):
-                            pagina_solicitacao = pagina
-                            break
-                    except Exception:
+                    if pagina.is_closed():
                         continue
-                if pagina_solicitacao:
-                    break
-                time.sleep(0.5)
-        except Exception as erro:
-            log(f"Falha no comando interno Telerik: {erro}")
+                    url_atual = pagina.url or ""
+                    pagina_nova = id(pagina) not in paginas_antes
+                    pagina_grid_navegou = (
+                        pagina is page
+                        and url_atual != url_grid_antes
+                    )
+                    outra_pagina_navegou = (
+                        id(pagina) in paginas_antes
+                        and paginas_antes[id(pagina)] != url_atual
+                    )
 
-    if not pagina_solicitacao:
+                    if not (pagina_nova or pagina_grid_navegou or outra_pagina_navegou):
+                        continue
+
+                    if pagina_nova and url_atual in ("", "about:blank"):
+                        if id(pagina) not in paginas_em_branco_observadas:
+                            log(
+                                "Nova aba detectada após a ação; aguardando "
+                                "sua navegação antes de decidir se a "
+                                "Solicitação abriu."
+                            )
+                            paginas_em_branco_observadas.add(id(pagina))
+                        continue
+
+                    if not eh_solicitacao(url_atual):
+                        continue
+
+                    return pagina
+                except Exception:
+                    continue
+            try:
+                page.wait_for_timeout(250)
+            except Exception:
+                time.sleep(0.25)
+        return None
+
+    if pagina_solicitacao is not None:
+        if contem_trabalho_esperado(pagina_solicitacao):
+            log(
+                "Solicitação aberta automaticamente pela pesquisa confirmada. "
+                "Reutilizando sem novo clique na Grid."
+            )
+        else:
+            log(
+                "Solicitação aberta automaticamente foi rejeitada porque "
+                f"não contém o trabalho {id_trabalho}."
+            )
+            raise RuntimeError(
+                "A pesquisa já abriu uma tela de Solicitação, mas ela não "
+                f"confirmou o trabalho {id_trabalho}. Para evitar abrir a "
+                "solicitação em duplicidade, nenhum novo clique será feito."
+            )
+
+    # Dispara somente o evento de abertura da linha Telerik. dblclick()
+    # também envia dois eventos click, que podem abrir duas solicitações.
+    if pagina_solicitacao is None and linha_grid is not None:
+        log(
+            "Abrindo a solicitação com um único evento dblclick na linha "
+            "selecionada..."
+        )
+        try:
+            linha_grid.scroll_into_view_if_needed(timeout=5000)
+            try:
+                linha_grid.dispatch_event(
+                    "dblclick", {"bubbles": True, "button": 0, "detail": 2},
+                    timeout=10000,
+                )
+            except Exception as erro_clique:
+                log(
+                    "O duplo clique retornou erro; verificando se o E-Desk abriu "
+                    f"a solicitação antes de decidir falha: {erro_clique}"
+                )
+
+            pagina_solicitacao = capturar_solicitacao_deste_ciclo(20)
+
+            if pagina_solicitacao is None:
+                raise RuntimeError(
+                    "O duplo clique na linha não abriu uma tela válida de "
+                    "Solicitação. O bot não repetirá a ação automaticamente."
+                )
+
+            # O grid pode deixar uma Solicitação.aspx duplicada aberta se
+            # houver páginas antigas no contexto. Fecha somente cópias novas
+            # desta mesma URL, preservando a página escolhida.
+            pagina_solicitacao.wait_for_timeout(750)
+            url_solicitacao_selecionada = pagina_solicitacao.url
+            for pagina in list(context.pages):
+                if pagina is pagina_solicitacao:
+                    continue
+                try:
+                    if (
+                        not pagina.is_closed()
+                        and id(pagina) not in paginas_antes
+                        and eh_solicitacao(pagina.url)
+                        and pagina.url == url_solicitacao_selecionada
+                    ):
+                        pagina.close()
+                        log(
+                            "Aba duplicada da Solicitação aberta neste ciclo "
+                            "foi fechada."
+                        )
+                except Exception as erro_fechamento:
+                    log(
+                        "Não foi possível fechar uma aba duplicada da "
+                        f"Solicitação: {erro_fechamento}"
+                    )
+
+            if not contem_trabalho_esperado(pagina_solicitacao):
+                raise RuntimeError(
+                    "A tela da Solicitação foi aberta, mas não confirmou o "
+                    f"trabalho {id_trabalho}. O bot não repetirá o duplo clique."
+                )
+        except Exception as erro:
+            if isinstance(erro, RuntimeError):
+                raise
+            log(f"Falha ao tentar células da linha escolhida: {erro}")
+
+    if pagina_solicitacao is None:
         log("")
         log("============================================================")
         log("FALHA AO ABRIR SOLICITAÇÃO")
         log("============================================================")
         log(f"SOLICITAÇÃO: {numero_solicitacao}")
         log(f"TRABALHO RELATIVO: {id_trabalho}")
-        log(f"URL ATUAL: {page.url}")
-        raise RuntimeError("O E-Desk não abriu a Solicitação.aspx.")
+        log(f"URL DA GRID NO INÍCIO: {url_grid_antes}")
+        log(f"URL ATUAL DA PÁGINA DA GRID: {page.url if not page.is_closed() else '[FECHADA]'}")
+        raise RuntimeError(
+            "O E-Desk não abriu uma Solicitação.aspx válida contendo "
+            f"o trabalho {id_trabalho}."
+        )
 
-    page = pagina_solicitacao
-    log(f"Solicitação aberta: {page.url}")
+    # Also remove duplicates created by the search itself, before selecting work.
+    snapshot = getattr(pagina_solicitacao_preaberta, "_edesk_search_snapshot", paginas_antes)
+    fechar_solicitacoes_duplicadas(context, pagina_solicitacao, page, snapshot)
 
-    dados_solicitacao = extrair_dados_url(page.url)
+    if somente_solicitacao:
+        pagina_solicitacao.bring_to_front()
+        return pagina_solicitacao
+
+    pagina_solicitacao_atual = pagina_solicitacao
+    log(f"Solicitação correta aberta: {pagina_solicitacao_atual.url}")
+
+    dados_solicitacao = extrair_dados_url(pagina_solicitacao_atual.url)
     solicitacao_encoded = dados_solicitacao.get("solicitacao", "") or numero_solicitacao
     cmd = dados_solicitacao.get("cmd", "")
+    url_solicitacao_mapeamento = pagina_solicitacao_atual.url
 
-    pagina_trabalho = abrir_trabalho_na_solicitacao(page, context, id_trabalho)
+    pagina_trabalho = abrir_trabalho_na_solicitacao(
+        pagina_solicitacao_atual,
+        context,
+        numero_solicitacao,
+        id_trabalho,
+    )
     if not pagina_trabalho:
         log("Não foi possível abrir Trabalho.aspx.")
-        raise RuntimeError(f"Não foi possível abrir o trabalho relativo {id_trabalho} da solicitação {numero_solicitacao}.")
+        raise RuntimeError(
+            f"Não foi possível abrir o trabalho relativo {id_trabalho} "
+            f"da solicitação {numero_solicitacao}."
+        )
+
+    # Fecha somente a Solicitação intermediária criada em uma NOVA página.
+    # Se a Grid original navegou para Solicitação, não a fechamos: ela é a
+    # página principal que o loop reutilizará para voltar à Grid.
+    if pagina_trabalho is not pagina_solicitacao_atual:
+        try:
+            solicitacao_era_pagina_nova = id(pagina_solicitacao_atual) not in paginas_antes
+            if solicitacao_era_pagina_nova and not pagina_solicitacao_atual.is_closed():
+                pagina_solicitacao_atual.close()
+                log("Aba intermediária criada para a Solicitação foi fechada.")
+        except Exception as erro:
+            log(f"Aviso ao fechar aba intermediária da Solicitação: {erro}")
 
     dados_trabalho = extrair_dados_url(pagina_trabalho.url)
     id_efetivo = dados_trabalho.get("id_trabalho", "") or id_trabalho
@@ -1300,7 +1508,7 @@ def abrir_trabalho(page, context, linha_grid, numero_solicitacao, id_trabalho):
         "cmd": cmd,
         "solicitacaoEncoded": solicitacao_encoded,
         "guid": guid,
-        "urlSolicitacao": page.url,
+        "urlSolicitacao": url_solicitacao_mapeamento,
         "urlTrabalho": pagina_trabalho.url,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
@@ -1311,7 +1519,82 @@ def abrir_trabalho(page, context, linha_grid, numero_solicitacao, id_trabalho):
     log(json.dumps(mapeamento, ensure_ascii=False, indent=2))
     log("")
 
-    return abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho)
+    if not abrir_retroativo:
+        return pagina_trabalho
+    pagina_horas = abrir_trabalho_retroativo(pagina_trabalho, dados_trabalho)
+    pagina_horas._edesk_hours_reference = {
+        'urlSolicitacao': url_solicitacao_mapeamento,
+        'dadosTrabalho': dict(dados_trabalho),
+    }
+    return pagina_horas
+
+
+def preparar_tela_hora(page, context, numero_solicitacao, id_trabalho, referencia):
+    """Re-enter the validated work after Save redirects/closes the hours page.
+
+    Only navigation is retried here, never Save. A previous hour's journal
+    events stay intact and the next hour has not been submitted yet.
+    """
+    dados_esperados = referencia.get('dadosTrabalho', {})
+    url_solicitacao = referencia.get('urlSolicitacao', '')
+    if not dados_esperados.get('id_trabalho') or not eh_solicitacao(url_solicitacao):
+        raise RuntimeError('Não foi possível recuperar a referência validada do trabalho para a próxima hora.')
+
+    if page is not None and not page.is_closed():
+        # Deliver pending Playwright navigation events after the previous POST.
+        page.wait_for_timeout(100)
+        if eh_trabalho_retroativo(page.url):
+            atuais = extrair_dados_url(page.url)
+            corresponde = all(str(atuais.get(key, '')) == str(dados_esperados.get(key, ''))
+                              for key in ('solicitacao', 'id_trabalho'))
+            if corresponde and page.locator('#cph1_txtDatTem').is_visible():
+                return page
+    else:
+        page = context.new_page()
+
+    log('O E-Desk saiu do formulário de horas. Reabrindo o trabalho validado antes do próximo apontamento.')
+    atuais = extrair_dados_url(page.url)
+    mesmo_trabalho = all(str(atuais.get(key, '')) == str(dados_esperados.get(key, ''))
+                        for key in ('solicitacao', 'id_trabalho'))
+    if not (eh_trabalho(page.url) and mesmo_trabalho and validar_tela_trabalho(page, numero_solicitacao, id_trabalho)):
+        atuais = extrair_dados_url(page.url)
+        mesma_solicitacao = (eh_solicitacao(page.url) and
+                            str(atuais.get('solicitacao', '')) == str(dados_esperados.get('solicitacao', '')))
+        if not mesma_solicitacao:
+            try:
+                page.goto(url_solicitacao, wait_until='domcontentloaded', timeout=30000)
+            except Exception as erro:
+                raise RuntimeError('Não foi possível reabrir a solicitação. Confira a sessão e a conexão antes de enviar as horas restantes.') from erro
+        if not eh_solicitacao(page.url):
+            raise RuntimeError('O E-Desk não reabriu a solicitação. Confira a sessão antes de enviar as horas restantes.')
+        page = abrir_trabalho_na_solicitacao(page, context, numero_solicitacao, id_trabalho)
+
+    if page is None or not validar_tela_trabalho(page, numero_solicitacao, id_trabalho):
+        raise RuntimeError('O trabalho da próxima hora não foi confirmado. Nenhum novo apontamento foi enviado.')
+    dados_trabalho = extrair_dados_url(page.url)
+    if any(str(dados_trabalho.get(key, '')) != str(dados_esperados.get(key, ''))
+           for key in ('solicitacao', 'id_trabalho')):
+        raise RuntimeError('A referência do trabalho mudou entre as horas. Nenhum novo apontamento foi enviado.')
+    pagina_horas = abrir_trabalho_retroativo(page, dados_trabalho)
+    referencia['dadosTrabalho'] = dict(dados_trabalho)
+    pagina_horas._edesk_hours_reference = referencia
+    return pagina_horas
+
+
+def acrescentar_trabalho_realizado(anterior, atual, data, descritivo, retry=False):
+    # Não sobrescreve uma alteração inesperada durante o postback.
+    if anterior and atual and not atual.startswith(anterior):
+        raise RuntimeError(
+            "O comentário existente mudou durante o preenchimento. "
+            "Envio interrompido para preservar o trabalho realizado."
+        )
+    existente = atual or anterior
+    addition = f"{data}: - {descritivo}"
+    if retry and ('\n' + addition + '\n') in ('\n' + existente.replace('\r\n', '\n') + '\n'):
+        return existente
+    separador = "" if not existente or existente.endswith(("\n", "\r")) else "\n"
+    return existente + separador + addition
+
 
 def salvar_hora(page, hora, indice_hora, total_horas):
     """
@@ -1392,6 +1675,20 @@ def salvar_hora(page, hora, indice_hora, total_horas):
             f"A HORA {indice_hora} não possui descritivo."
         )
 
+    tipo = str(hora.get("tipo", "0") or "0").strip()
+    tipos_por_nome = {
+        "interno": "0",
+        "externo": "1",
+        "padrão": "3",
+        "padrao": "3",
+        "padrão (interno)": "4",
+        "padrao (interno)": "4",
+    }
+    tipo = tipos_por_nome.get(tipo.lower(), tipo)
+
+    if not tipo:
+        tipo = "0"
+
     # ============================================================
     # 2. CONFIRMA QUE ESTAMOS NA TELA CORRETA
     # ============================================================
@@ -1447,6 +1744,9 @@ def salvar_hora(page, hora, indice_hora, total_horas):
     log("")
     log("PREENCHENDO CAMPOS DA HORA...")
 
+    # Guarda o histórico antes de qualquer postback do formulário.
+    trabalho_realizado_anterior = campo_rea.input_value()
+
     log(f"Preenchendo DATA: {data}")
 
     campo_data.fill(data)
@@ -1463,16 +1763,16 @@ def salvar_hora(page, hora, indice_hora, total_horas):
     # 5. TIPO DE REGISTRO
     # ============================================================
 
-    log("Selecionando TIPO DE REGISTRO: 0")
+    log(f"Selecionando TIPO DE REGISTRO: {tipo}")
 
     try:
 
-        campo_tipo.select_option("0")
+        campo_tipo.select_option(tipo)
 
     except Exception as erro:
 
         raise RuntimeError(
-            f"Erro ao selecionar tipo de registro: {erro}"
+            f"Erro ao selecionar tipo de registro '{tipo}': {erro}"
         )
 
     # Pequena espera apenas para permitir que eventual AJAX/postback
@@ -1498,58 +1798,18 @@ def salvar_hora(page, hora, indice_hora, total_horas):
     campo_inicio.fill(inicio)
     campo_fim.fill(fim)
 
-    # ============================================================
-    # 7. MONTA O DESCRITIVO
-    # ============================================================
-
-    try:
-
-        texto_existente = campo_rea.input_value()
-
-    except Exception:
-
-        texto_existente = ""
-
-    texto_existente = str(
-        texto_existente or ""
-    ).strip()
-
+    # Relê o histórico após o postback e preserva também o conteúdo inicial
+    # caso o E-Desk tenha limpado o campo durante a atualização do formulário.
+    texto_existente = campo_rea.input_value() or trabalho_realizado_anterior
+    trabalho_realizado = acrescentar_trabalho_realizado(
+        trabalho_realizado_anterior, texto_existente, data, descritivo,
+        retry=hora.get('_receiptRetry') is True
+    )
     log("")
-    log("CONTEÚDO ATUAL DO CAMPO txtRea:")
+    log("CONTEÚDO DO txtRea PARA ESTE LANÇAMENTO:")
+    log(trabalho_realizado)
 
-    if texto_existente:
-
-        log(texto_existente)
-
-    else:
-
-        log("[VAZIO]")
-
-    novo_bloco = f"{data}: - {descritivo}"
-
-    if texto_existente:
-
-        if novo_bloco not in texto_existente:
-
-            texto_final = (
-                texto_existente
-                + "\n"
-                + novo_bloco
-            )
-
-        else:
-
-            texto_final = texto_existente
-
-    else:
-
-        texto_final = novo_bloco
-
-    log("")
-    log("NOVO CONTEÚDO DO txtRea:")
-    log(texto_final)
-
-    campo_rea.fill(texto_final)
+    campo_rea.fill(trabalho_realizado)
 
     # ============================================================
     # 8. CONFERÊNCIA
@@ -1557,379 +1817,211 @@ def salvar_hora(page, hora, indice_hora, total_horas):
 
     log("")
     log("============================================================")
-    log("CONFERÊNCIA ANTES DO POST HTTP")
+    log("CONFERÊNCIA ANTES DE SALVAR")
     log("============================================================")
 
-    try:
-        log(
-            f"DATA: "
-            f"{campo_data.input_value()}"
-        )
-    except Exception:
-        pass
-
-    try:
-        log(
-            f"INÍCIO: "
-            f"{campo_inicio.input_value()}"
-        )
-    except Exception:
-        pass
-
-    try:
-        log(
-            f"FIM: "
-            f"{campo_fim.input_value()}"
-        )
-    except Exception:
-        pass
-
-    try:
-        log(
-            f"TIPO: "
-            f"{campo_tipo.input_value()}"
-        )
-    except Exception:
-        pass
-
-    try:
-
-        log("DESCRITIVO:")
-        log(campo_rea.input_value())
-
-    except Exception:
-
-        pass
-
-    # ============================================================
-    # 9. POST HTTP / WEBFORMS
-    #
-    # O HAR mostrou que o botão Salvar envia um POST AJAX para
-    # TrabalhoRetroativo.aspx.
-    #
-    # Em vez de reconstruir VIEWSTATE manualmente, pegamos o
-    # formulário REAL da página atual.
-    #
-    # Isso inclui automaticamente:
-    #
-    # __VIEWSTATE
-    # __VIEWSTATEGENERATOR
-    # __EVENTVALIDATION (quando existir)
-    # campos ocultos Telerik
-    # dados do trabalho
-    # dados do atendente
-    # demais campos WebForms
-    # ============================================================
-
-    log("")
-    log("============================================================")
-    log("ENVIANDO POST HTTP PARA O E-DESK")
-    log("============================================================")
-
-    try:
-
-        resultado = page.evaluate(
-            """
-            async () => {
-
-                const form =
-                    document.querySelector('form#frmF')
-                    || document.querySelector('form');
-
-                if (!form) {
-
-                    throw new Error(
-                        'Formulário WebForms não encontrado.'
-                    );
-
-                }
-
-                /*
-                 * Copia o formulário exatamente como está
-                 * no navegador.
-                 */
-
-                const formData = new FormData(form);
-
-                const body =
-                    new URLSearchParams();
-
-                for (
-                    const [chave, valor]
-                    of formData.entries()
-                ) {
-
-                    body.append(
-                        chave,
-                        valor
-                    );
-
-                }
-
-                /*
-                 * Configuração identificada no HAR
-                 * da operação Salvar.
-                 */
-
-                body.set(
-                    'ctl00$scmF',
-                    'ctl00$cph1$uppG|ctl00$cph1$BtAtu'
-                );
-
-                body.set(
-                    '__EVENTTARGET',
-                    ''
-                );
-
-                body.set(
-                    '__EVENTARGUMENT',
-                    ''
-                );
-
-                body.set(
-                    '__LASTFOCUS',
-                    ''
-                );
-
-                body.set(
-                    '__ASYNCPOST',
-                    'true'
-                );
-
-                body.set(
-                    'ctl00$cph1$BtAtu',
-                    'Salvar'
-                );
-
-                /*
-                 * Executa o POST usando a própria sessão
-                 * autenticada do navegador.
-                 */
-
-                const resposta = await fetch(
-                    window.location.href,
-                    {
-
-                        method: 'POST',
-
-                        credentials: 'include',
-
-                        headers: {
-
-                            'Content-Type':
-                                'application/x-www-form-urlencoded; charset=UTF-8',
-
-                            'X-MicrosoftAjax':
-                                'Delta=true',
-
-                            'X-Requested-With':
-                                'XMLHttpRequest'
-
-                        },
-
-                        body: body.toString()
-
-                    }
-                );
-
-                const texto =
-                    await resposta.text();
-
-                return {
-
-                    ok:
-                        resposta.ok,
-
-                    status:
-                        resposta.status,
-
-                    statusText:
-                        resposta.statusText,
-
-                    tamanho:
-                        texto.length,
-
-                    resposta:
-                        texto.substring(
-                            0,
-                            5000
-                        )
-
-                };
-
-            }
-            """
-        )
-
-    except Exception as erro:
-
-        raise RuntimeError(
-            f"Erro ao enviar POST HTTP "
-            f"da HORA {indice_hora}: {erro}"
-        )
-
-    # ============================================================
-    # 10. VALIDA A RESPOSTA HTTP
-    # ============================================================
-
-    status = resultado.get(
-        "status"
-    )
-
-    resposta = str(
-        resultado.get(
-            "resposta",
-            "",
-        )
-        or ""
-    )
-
-    tamanho_resposta = resultado.get(
-        "tamanho",
-        0,
-    )
-
-    log("")
-    log(
-        f"Resposta HTTP do E-Desk: "
-        f"{status}"
-    )
-
-    log(
-        f"Tamanho da resposta: "
-        f"{tamanho_resposta} bytes"
-    )
-
-    if not resultado.get("ok"):
-
-        raise RuntimeError(
-            f"E-Desk retornou HTTP "
-            f"{status} ao salvar "
-            f"a HORA {indice_hora}."
-        )
-
-    # ============================================================
-    # ASP.NET AJAX pode retornar HTTP 200 mesmo quando ocorreu
-    # erro do servidor.
-    # ============================================================
-
-    resposta_lower = resposta.lower()
-
-    if "|error|" in resposta_lower:
-
-        raise RuntimeError(
-            f"E-Desk retornou erro WebForms "
-            f"ao salvar a HORA {indice_hora}. "
-            f"Resposta: {resposta[:700]}"
-        )
-
-    log("")
-    log(
-        "POST HTTP aceito pelo E-Desk."
-    )
-
-    # ============================================================
-    # 11. RECARREGA A TELA
-    #
-    # Não confiamos somente no HTTP 200.
-    # Recarregamos TrabalhoRetroativo para consultar o estado
-    # persistido pelo servidor.
-    # ============================================================
-
-    log("")
-    log(
-        "Recarregando TrabalhoRetroativo "
-        "para confirmar a gravação..."
-    )
-
-    try:
-
-        page.reload(
-            wait_until="domcontentloaded",
-            timeout=30000,
-        )
-
-    except Exception as erro:
-
-        raise RuntimeError(
-            f"O POST retornou HTTP {status}, "
-            f"mas não foi possível recarregar "
-            f"a tela para confirmar "
-            f"a HORA {indice_hora}: {erro}"
-        )
-
-    # ============================================================
-    # 12. CONFIRMA NA TABELA
-    # ============================================================
-
-    log("")
-    log("============================================================")
-    log(
-        f"VERIFICANDO REGISTRO "
-        f"DA HORA {indice_hora}"
-    )
-    log("============================================================")
-
-    try:
-
-        tabela = page.locator(
-            "#cph1_gvwTempos"
-        )
-
-        tabela.wait_for(
-            state="visible",
-            timeout=10000,
-        )
-
-        texto_tabela = tabela.inner_text(
-            timeout=5000
-        ).strip()
-
-        log("")
-        log(
-            "CONTEÚDO DA TABELA DE HORAS:"
-        )
-
-        log(texto_tabela)
-
-        encontrou_horario = (
-            inicio in texto_tabela
-            or fim in texto_tabela
-        )
-
-        if not encontrou_horario:
-
+    valores_esperados = {
+        "Data": (campo_data, data),
+        "Início": (campo_inicio, inicio),
+        "Fim": (campo_fim, fim),
+        "Tipo": (campo_tipo, tipo),
+        "Descritivo": (campo_rea, trabalho_realizado),
+    }
+
+    for nome, (elemento, esperado) in valores_esperados.items():
+        valor_atual = elemento.input_value()
+        if nome != "Descritivo":
+            valor_atual = valor_atual.strip()
+        log(f"{nome}: {valor_atual}")
+        if valor_atual != esperado:
             raise RuntimeError(
-                f"O POST da HORA {indice_hora} "
-                f"retornou HTTP {status}, "
-                "mas o horário não apareceu "
-                "na tabela após recarregar."
+                f"Conferência da HORA {indice_hora} falhou antes do envio: "
+                f"campo '{nome}' ficou com valor diferente do solicitado."
             )
 
-    except RuntimeError:
+    # ============================================================
+    # 9. SALVAMENTO PELA INTERFACE ORIGINAL DO E-DESK
+    # Trata exclusivamente a confirmação de apontamento > 4 horas.
+    # ============================================================
+    hour_event(hora, "started")
+    hora['_saveOutcome'] = 'unknown'
+    log("Clicando no botão Salvar do E-Desk...")
+    requisicoes_salvar = set()
+    posts_observados = set()
+    requisicoes_concluidas = set()
+    respostas_salvar = []
+    confirmacoes = []
+    event_source = page.context
 
+    def registrar_requisicao(requisicao):
+        try:
+            if requisicao.method != 'POST':
+                return
+            key = (requisicao.url, requisicao.post_data or '')
+            try:
+                sender = requisicao.frame.page
+            except Exception:
+                posts_observados.add(key)  # Cannot safely rule out a submitted request.
+                return
+            if sender is not page:
+                return
+            posts_observados.add(key)
+            if 'TrabalhoRetroativo.aspx' not in requisicao.url:
+                return
+
+            dados_post = parse_qs(
+                requisicao.post_data or "",
+                keep_blank_values=True,
+            )
+            targets = dados_post.get("__EVENTTARGET", [])
+            controles = [
+                chave
+                for chave in dados_post
+                if "BtAtu" in chave
+                or "HiddenButton" in chave
+                or chave == "CustomPostBack"
+            ]
+            if any(
+                identificador in alvo
+                for alvo in targets
+                for identificador in ("BtAtu", "HiddenButton", "CustomPostBack")
+            ) or controles:
+                requisicoes_salvar.add(
+                    (requisicao.url, requisicao.post_data or "")
+                )
+                log(
+                    "POST do comando Salvar/Confirmação detectado "
+                    f"(controles={controles or targets})."
+                )
+        except Exception as erro:
+            log(f"Não foi possível classificar POST do salvamento: {erro}")
+
+    def registrar_resposta(resposta):
+        try:
+            chave_requisicao = (
+                resposta.request.url,
+                resposta.request.post_data or "",
+            )
+            if chave_requisicao in requisicoes_salvar:
+                respostas_salvar.append(resposta)
+        except Exception:
+            log("Não foi possível associar a resposta ao POST de salvamento.")
+
+    def registrar_conclusao(requisicao):
+        key = (requisicao.url, requisicao.post_data or '')
+        if key in requisicoes_salvar:
+            requisicoes_concluidas.add(key)
+
+    def post_completed():
+        return (bool(requisicoes_salvar) and requisicoes_salvar <= requisicoes_concluidas
+                and bool(respostas_salvar) and all(response.ok for response in respostas_salvar))
+
+    def post_finished():
+        return bool(requisicoes_salvar) and requisicoes_salvar <= requisicoes_concluidas and bool(respostas_salvar)
+
+    def pump(milliseconds):
+        for candidate in [page, *event_source.pages]:
+            try:
+                if not candidate.is_closed():
+                    candidate.wait_for_timeout(milliseconds)
+                    return
+            except Exception:
+                continue
+        raise RuntimeError('O navegador fechou antes da conferência das horas.')
+
+    def tratar_dialogo(dialogo):
+        mensagem = dialogo.message or ""
+        log(f"Diálogo do navegador: {mensagem}")
+        if "4 horas" in mensagem.lower() and "apontamento" in mensagem.lower():
+            confirmacoes.append("nativo")
+            dialogo.accept()
+        else:
+            dialogo.dismiss()
+            raise RuntimeError(f"Confirmação inesperada do E-Desk: {mensagem}")
+
+    event_source.on("request", registrar_requisicao)
+    event_source.on("response", registrar_resposta)
+    event_source.on('requestfinished', registrar_conclusao)
+    page.on("dialog", tratar_dialogo)
+    try:
+        botao = page.locator("#cph1_BtAtu").first
+        botao.wait_for(state="visible", timeout=15000)
+        botao.click(timeout=15000)
+
+        # O E-Desk pode apresentar uma confirmação Telerik em HTML.
+        # Só confirmamos se o texto indicar explicitamente > 4 horas.
+        for tentativa in range(60):
+            pump(300)
+            confirmou = False
+            if "telerik" not in confirmacoes and not page.is_closed():
+                confirmou = page.evaluate("""() => {
+                const visivel = e => {
+                    const s = getComputedStyle(e);
+                    return s.display !== 'none' && s.visibility !== 'hidden'
+                        && e.getBoundingClientRect().width > 0;
+                };
+                const caixas = [...document.querySelectorAll(
+                    '.rwWindow, .radalert, .radconfirm, [role="dialog"], .TelerikModalOverlay'
+                )].filter(visivel);
+                const caixa = caixas.find(e => /apontamento de tempo maior que 4 horas/i.test(e.innerText || ''));
+                if (!caixa) return false;
+                const botoes = [...document.querySelectorAll('button, input[type="button"], a')]
+                    .filter(visivel);
+                const sim = botoes.find(e => {
+                    const t = (e.innerText || e.value || e.title || '').trim();
+                    return /^sim$/i.test(t) && (caixa.contains(e) ||
+                        (e.closest('.rwWindow, [role="dialog"]') === caixa));
+                });
+                if (!sim) return false;
+                sim.click();
+                return true;
+            }""")
+            if confirmou:
+                confirmacoes.append("telerik")
+                log("Confirmação de mais de 4 horas: SIM.")
+                continue
+            if respostas_salvar:
+                break
+
+        inicio_espera_resposta = time.time()
+        while not post_finished() and time.time() - inicio_espera_resposta < 20:
+            pump(250)
+
+        if not respostas_salvar:
+            raise RuntimeError(
+                f"Nenhuma resposta ao POST do comando Salvar foi observada "
+                f"para a HORA {indice_hora}. O bot não repetirá o envio para "
+                "evitar cadastrar a mesma hora duas vezes."
+            )
+        resposta = respostas_salvar[-1]
+        if not resposta.ok:
+            raise RuntimeError(
+                f"E-Desk retornou HTTP {resposta.status} ao salvar a HORA {indice_hora}."
+            )
+        if not post_completed():
+            raise RuntimeError('O POST não terminou de forma comprovada. A conferência não repetirá este envio sem segurança.')
+        # Reading a response body after E-Desk detaches/closes its frame can
+        # stall Playwright. Persisted rows, not response HTML, confirm success.
+        log(f"POST do E-Desk concluído: HTTP {resposta.status}.")
+        if confirmacoes:
+            log("Confirmação de mais de 4 horas tratada.")
+        log("ATENÇÃO: HTTP 200 não comprova, sozinho, persistência da hora.")
+        hora['_saveOutcome'] = 'completed'
+    except Exception:
+        if not posts_observados:
+            hora['_saveOutcome'] = 'not_submitted'
+            hour_event(hora, 'not_submitted')
+        elif post_completed():
+            hora['_saveOutcome'] = 'completed'
         raise
+    finally:
+        event_source.remove_listener("request", registrar_requisicao)
+        event_source.remove_listener("response", registrar_resposta)
+        event_source.remove_listener('requestfinished', registrar_conclusao)
+        page.remove_listener("dialog", tratar_dialogo)
 
-    except Exception as erro:
-
-        raise RuntimeError(
-            f"Não foi possível confirmar "
-            f"a HORA {indice_hora} "
-            f"na tabela após o POST: {erro}"
-        )
-
-    # ============================================================
-    # 13. SUCESSO
-    # ============================================================
-
-    log("")
-    log("****************************************")
-    log(
-        f"HORA {indice_hora} "
-        "SALVA COM SUCESSO VIA HTTP"
-    )
-    log("****************************************")
-    log("")
+    # Confirmation is emitted only by the independent, fresh grid read.
+    log(f"HORA {indice_hora}: operação de salvamento concluída na interface.")
 
     return True
 
@@ -2134,6 +2226,7 @@ def fechar_playwright(context, playwright):
             paginas = []
 
         try:
+            save_session_cookies(context)
             context.close()
             log("Contexto Playwright encerrado.")
         except Exception as erro:
@@ -2148,6 +2241,16 @@ def fechar_playwright(context, playwright):
 
     log("Automação E-Desk finalizada.")
     log("")
+
+def hours_failure_context(stage_name, index, total, request_id='', work_id=''):
+    request_id = str(request_id) if str(request_id).isascii() and str(request_id).isdigit() else ''
+    work_id = str(work_id) if str(work_id).isascii() and str(work_id).isdigit() else ''
+    return {'operation': 'horas', 'ok': False, 'failedWorkIndex': index,
+            'workCount': total, 'stage': stage_name, 'requestId': request_id, 'workId': work_id,
+            'message': f'O envio parou no trabalho {index} de {total}'
+                       + (f' ({request_id}/{work_id})' if request_id and work_id else '')
+                       + f'. Etapa: {stage_name}. Confira os apontamentos ja confirmados antes de repetir o envio.'}
+
 
 def main():
     dados = carregar_request()
@@ -2181,6 +2284,7 @@ def main():
 
     log(f"Modo envio: {enviar}")
     log(f"Manter navegador aberto: {manter_navegador_aberto}")
+    log(f"Arquivo de log desta execução: {RUN_LOG_PATH}")
     log("============================================================")
     log("")
 
@@ -2189,6 +2293,12 @@ def main():
 
     playwright = None
     context = None
+    page = None
+    pagina_hora_em_processamento = None
+    indice_hora_em_processamento = None
+    current_stage = 'Inicializacao e login'
+    current_work_index = 0
+    current_request = current_work = ''
 
     try:
         playwright = sync_playwright().start()
@@ -2200,6 +2310,7 @@ def main():
             viewport=None,
         )
 
+        restore_session_cookies(context)
         instalar_monitor_navegacao(context)
 
         page = None
@@ -2300,8 +2411,12 @@ def main():
         # ============================================================
 
         total_trabalhos = len(trabalhos)
+        delivery_results = []
 
         for indice_trabalho, trabalho in enumerate(trabalhos, start=1):
+            current_work_index = indice_trabalho
+            current_request = trabalho.get('solicitacao', '')
+            current_work = trabalho.get('id_trabalho', '')
 
             solicitacao = str(
                 trabalho.get("solicitacao", "") or ""
@@ -2351,193 +2466,164 @@ def main():
 
                 continue
 
-            # ========================================================
-            # CADA HORA COMEÇA NOVAMENTE PELA GRID
-            # ========================================================
+            # Abre a solicitação/trabalho uma única vez para todas as horas.
+            # O retorno à Grid acontece apenas depois da última hora.
+            current_stage = 'Abrir Minha Grid'
+            acessar_minha_grid(page, guid_sessao)
+            current_stage = 'Localizar solicitacao'
+            indice_hora = 1
+            # ----------------------------------------------------
+            # 2. IDENTIFICA A ATIVIDADE DESTA HORA
+            # ----------------------------------------------------
 
-            for indice_hora, hora in enumerate(
-                horas,
-                start=1
+            atividade_alvo = ""
+
+            if isinstance(horas[0], dict):
+                atividade_alvo = str(
+                    horas[0].get("tarefa", "") or ""
+                ).strip()
+
+            log(
+                f"ATIVIDADE ALVO: "
+                f"{atividade_alvo or '[NÃO INFORMADA]'}"
+            )
+
+            # ----------------------------------------------------
+            # 3. PESQUISA NOVAMENTE A SOLICITAÇÃO
+            #
+            # localizar_solicitacao já utiliza o campo Pesquisar
+            # da Grid.
+            # ----------------------------------------------------
+
+            (
+                pagina_grid,
+                linha_grid,
+                pagina_solicitacao_preaberta,
+            ) = localizar_solicitacao(
+                page,
+                context,
+                solicitacao,
+                atividade_alvo
+            )
+
+            if pagina_grid is None or (
+                linha_grid is None
+                and pagina_solicitacao_preaberta is None
             ):
-
-                log("")
-                log("============================================================")
-                log(
-                    f"INICIANDO HORA "
-                    f"{indice_hora} DE {total_horas}"
-                )
-                log("============================================================")
-                log(f"SOLICITAÇÃO: {solicitacao}")
-                log(f"TRABALHO: {id_trabalho}")
-                log("")
-
-                # ----------------------------------------------------
-                # 1. GARANTE QUE ESTAMOS NA GRID
-                # ----------------------------------------------------
-
-                log(
-                    "VOLTANDO PARA A GRID ANTES "
-                    "DE PROCESSAR A HORA..."
+                raise RuntimeError(
+                    f"Solicitação {solicitacao} "
+                    f"não encontrada na Grid "
+                    "ao abrir o trabalho."
                 )
 
-                acessar_minha_grid(
-                    page,
-                    guid_sessao
-                )
-
-                # ----------------------------------------------------
-                # 2. IDENTIFICA A ATIVIDADE DESTA HORA
-                # ----------------------------------------------------
-
-                atividade_alvo = ""
-
-                if isinstance(hora, dict):
-                    atividade_alvo = str(
-                        hora.get("tarefa", "") or ""
-                    ).strip()
-
-                log(
-                    f"ATIVIDADE ALVO: "
-                    f"{atividade_alvo or '[NÃO INFORMADA]'}"
-                )
-
-                # ----------------------------------------------------
-                # 3. PESQUISA NOVAMENTE A SOLICITAÇÃO
-                #
-                # localizar_solicitacao já utiliza o campo Pesquisar
-                # da Grid.
-                # ----------------------------------------------------
-
-                linha_grid = localizar_solicitacao(
-                    page,
-                    solicitacao,
-                    atividade_alvo
-                )
-
-                if linha_grid is None:
-                    raise RuntimeError(
-                        f"Solicitação {solicitacao} "
-                        f"não encontrada na Grid "
-                        f"para a HORA {indice_hora}."
-                    )
-
-                # ----------------------------------------------------
-                # 4. ABRE NOVAMENTE SOLICITAÇÃO / TRABALHO
-                # ----------------------------------------------------
-
-                log("")
-                log(
-                    "ABRINDO SOLICITAÇÃO / "
-                    "TRABALHO PARA ESTA HORA..."
-                )
-
-                pagina_final = abrir_trabalho(
-                    page,
-                    context,
-                    linha_grid,
-                    solicitacao,
-                    id_trabalho
-                )
-
-                if pagina_final is None:
-                    raise RuntimeError(
-                        f"Não foi possível abrir o trabalho "
-                        f"{id_trabalho} da solicitação "
-                        f"{solicitacao} para a "
-                        f"HORA {indice_hora}."
-                    )
-
-                # A partir daqui usamos SOMENTE a página
-                # retornada para esta hora.
-                pagina_hora = pagina_final
-
-                # ----------------------------------------------------
-                # 5. SALVA SOMENTE ESTA HORA
-                # ----------------------------------------------------
-
-                log("")
-                log(
-                    f"SALVANDO HORA "
-                    f"{indice_hora} DE {total_horas}"
-                )
-
-                sucesso_hora = salvar_hora(
-                    pagina_hora,
-                    hora,
-                    indice_hora,
-                    total_horas
-                )
-
-                if not sucesso_hora:
-                    raise RuntimeError(
-                        f"Não foi possível salvar a "
-                        f"HORA {indice_hora} DE {total_horas} "
-                        f"do trabalho {id_trabalho} "
-                        f"da solicitação {solicitacao}."
-                    )
-
-                log("")
-                log("****************************************")
-                log(
-                    f"HORA {indice_hora} DE "
-                    f"{total_horas} CONCLUÍDA"
-                )
-                log("****************************************")
-                log("")
-
-                # ----------------------------------------------------
-                # 6. TERMINOU A HORA.
-                #
-                # NÃO reutilizamos a tela TrabalhoRetroativo.
-                # NÃO reutilizamos a tela Trabalho.
-                # NÃO reutilizamos a Solicitação.
-                #
-                # A mesma página é levada diretamente de volta
-                # para a Grid usando o GUID autenticado.
-                # ----------------------------------------------------
-
-                log(
-                    "HORA FINALIZADA. "
-                    "FECHANDO O FLUXO DA SOLICITAÇÃO "
-                    "E RETORNANDO PARA A GRID..."
-                )
-
-                try:
-
-                    acessar_minha_grid(
-                        pagina_hora,
-                        guid_sessao
-                    )
-
-                    # A página principal passa a ser novamente
-                    # a Grid.
-                    page = pagina_hora
-
-                    log(
-                        "RETORNO PARA A GRID "
-                        "CONCLUÍDO COM SUCESSO."
-                    )
-
-                except Exception as erro:
-
-                    raise RuntimeError(
-                        f"A HORA {indice_hora} foi salva, "
-                        f"mas não foi possível retornar "
-                        f"para a Grid: {erro}"
-                    )
-
-                log("")
-                log(
-                    f"CICLO DA HORA {indice_hora} "
-                    f"ENCERRADO."
-                )
-                log("")
-
-            # ========================================================
-            # TRABALHO CONCLUÍDO
-            # ========================================================
+            # ----------------------------------------------------
+            # 4. ABRE NOVAMENTE SOLICITAÇÃO / TRABALHO
+            # ----------------------------------------------------
 
             log("")
+            log(
+                "ABRINDO SOLICITAÇÃO / "
+                "TRABALHO PARA ESTA HORA..."
+            )
+
+            current_stage = 'Abrir trabalho para lancar horas'
+            pagina_final = abrir_trabalho(
+                pagina_grid,
+                context,
+                linha_grid,
+                solicitacao,
+                id_trabalho,
+                pagina_solicitacao_preaberta
+            )
+
+            if pagina_final is None:
+                raise RuntimeError(
+                    f"Não foi possível abrir o trabalho "
+                    f"{id_trabalho} da solicitação "
+                    f"{solicitacao} para a "
+                    "aberto."
+                )
+
+            # A partir daqui usamos SOMENTE a página
+            # retornada para esta hora.
+            pagina_hora = pagina_final
+            referencia_horas = pagina_final._edesk_hours_reference
+
+            # Always compare persisted rows before sending and after the batch.
+            # A successful HTTP response alone is not a registration receipt.
+            horas = [{**hour, 'data': obter_data_hora(hour),
+                      'inicio': obter_inicio_hora(hour), 'fim': obter_fim_hora(hour)}
+                     for hour in horas]
+
+            def read_fresh_hours():
+                nonlocal pagina_hora
+                pagina_hora = preparar_tela_hora(pagina_hora, context, solicitacao, id_trabalho, referencia_horas)
+                pagina_hora.goto(pagina_hora.url, wait_until='domcontentloaded', timeout=30000)
+                pagina_hora = preparar_tela_hora(pagina_hora, context, solicitacao, id_trabalho, referencia_horas)
+                pagina_hora.wait_for_timeout(300)
+                return read_hours(pagina_hora)
+
+            def submit_hour(hour, index, retry):
+                nonlocal pagina_hora, pagina_hora_em_processamento, indice_hora_em_processamento
+                hour['_saveOutcome'] = 'not_submitted'
+                hour['_receiptRetry'] = retry
+                try:
+                    pagina_hora = preparar_tela_hora(pagina_hora, context, solicitacao, id_trabalho, referencia_horas)
+                    pagina_hora_em_processamento = pagina_hora
+                    indice_hora_em_processamento = index
+                    salvar_hora(pagina_hora, hour, index, total_horas)
+                except Exception as error:
+                    log(f'Hora {index}: {error}. Conferindo a listagem antes de qualquer nova tentativa.')
+                return hour['_saveOutcome']
+
+            current_stage = 'Conferir e registrar horas'
+            receipt = deliver_hours(horas, read_fresh_hours, submit_hour, hour_event, stage)
+            delivery_results.append(receipt)
+            log(receipt['message'])
+            if not receipt['ok']:
+                # A refused preflight is a normal receipt, not an exception.
+                # Preserve the actual DOM for diagnosis before cleanup closes it.
+                diagnostic_id = f"{time.strftime('%Y%m%d_%H%M%S')}_{indice_trabalho}"
+                persistent_diagnostics = os.environ.get('EDESK_DIAGNOSTICS_DIR')
+                if persistent_diagnostics:
+                    try:
+                        destination = Path(persistent_diagnostics)
+                        destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        artifact = {'solicitacao': solicitacao, 'trabalho': id_trabalho,
+                                    'data': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                                    'tabela': pagina_hora.evaluate(GRID_DIAGNOSTIC_SCRIPT)}
+                        target = destination / 'diagnostico-horas.json'
+                        temporary = destination / 'diagnostico-horas.tmp'
+                        temporary.write_text(json.dumps(artifact, ensure_ascii=False, indent=2), encoding='utf-8')
+                        temporary.chmod(0o600)
+                        temporary.replace(target)
+                        log('Diagnostico persistente salvo em .edesk-local/diagnosticos da integracao.')
+                    except Exception:
+                        log('Nao foi possivel preservar o diagnostico persistente da tabela.')
+                try:
+                    pagina_hora.screenshot(path=str(LOGS_PATH / f'edesk_horas_pendentes_{diagnostic_id}.png'), full_page=True, timeout=15000)
+                    (LOGS_PATH / f'edesk_horas_pendentes_{diagnostic_id}.html').write_text(pagina_hora.content(), encoding='utf-8')
+                    log(f'Diagnostico da listagem preservado em: {LOGS_PATH}')
+                except Exception:
+                    log('Nao foi possivel preservar a tela de conferencia.')
+
+            # Encerra páginas temporárias apenas após TODAS as horas.
+            for pagina_aberta in list(context.pages):
+                try:
+                    if pagina_aberta is page or pagina_aberta.is_closed():
+                        continue
+                    url_temporaria = pagina_aberta.url or ""
+                    if any(nome in url_temporaria for nome in (
+                        "Solicitacao.aspx", "Trabalho.aspx", "TrabalhoRetroativo.aspx"
+                    )):
+                        pagina_aberta.close()
+                except Exception as erro_fechamento:
+                    log(f"Aviso ao fechar página temporária: {erro_fechamento}")
+
+            if page.is_closed():
+                raise RuntimeError("A página principal da Grid foi fechada.")
+            acessar_minha_grid(page, guid_sessao)
+
             log("############################################################")
             log(
                 f"TRABALHO {indice_trabalho} "
@@ -2567,7 +2653,8 @@ def main():
 
         log("")
         log("============================================================")
-        log("PROCESSAMENTO CONCLUÍDO COM SUCESSO")
+        log("PROCESSAMENTO CONCLUÍDO COM SUCESSO" if all(item['ok'] for item in delivery_results)
+            else "PROCESSAMENTO ENCERRADO COM HORAS PENDENTES DE CONFERÊNCIA")
         log("============================================================")
         log(
             f"TRABALHOS PROCESSADOS: "
@@ -2576,9 +2663,21 @@ def main():
         log("============================================================")
         log("")
 
-        return 0
+        receipt = {'operation': 'horas', 'ok': all(item['ok'] for item in delivery_results),
+                   **{key: sum(item[key] for item in delivery_results)
+                      for key in ('total', 'verified', 'retried', 'missing', 'uncertain')}}
+        receipt['message'] = (f"{receipt['verified']} hora(s) conferidas no E-Desk. Nenhuma hora pendente. Cadastro finalizado com sucesso."
+            if receipt['ok'] else f"{receipt['verified']} de {receipt['total']} hora(s) confirmadas; {receipt['missing']} não cadastradas e {receipt['uncertain']} sem comprovação. O sistema não repetiu envios sem confirmação de ausência para evitar duplicidade.")
+        if not receipt['ok']:
+            explanations = list(dict.fromkeys(item['message'] for item in delivery_results if not item['ok'] and item.get('attempted') == 0))
+            if explanations:
+                receipt['message'] += ' ' + ' '.join(explanations)
+        print(json.dumps(receipt, ensure_ascii=False), flush=True)
+        return 0 if receipt['ok'] else 1
 
     except Exception as erro:
+        print(json.dumps(hours_failure_context(current_stage, current_work_index,
+            len(trabalhos), current_request, current_work), ensure_ascii=False), flush=True)
         log("")
         log("============================================================")
         log("ERRO DURANTE A EXECUÇÃO")
@@ -2586,7 +2685,49 @@ def main():
         log(f"{erro}")
 
         import traceback
-        traceback.print_exc()
+        traceback_texto = traceback.format_exc()
+        log(traceback_texto)
+
+        pagina_diagnostico = pagina_hora_em_processamento
+        if pagina_diagnostico is None and context is not None:
+            for pagina in reversed(context.pages):
+                try:
+                    if not pagina.is_closed():
+                        pagina_diagnostico = pagina
+                        break
+                except Exception:
+                    continue
+
+        if pagina_diagnostico is not None:
+            sufixo_hora = (
+                f"_hora_{indice_hora_em_processamento}"
+                if indice_hora_em_processamento is not None
+                else "_abertura"
+            )
+            identificador = (
+                f"{time.strftime('%Y%m%d_%H%M%S')}{sufixo_hora}"
+            )
+            screenshot_path = LOGS_PATH / f"edesk_erro_{identificador}.png"
+            html_path = LOGS_PATH / f"edesk_erro_{identificador}.html"
+
+            try:
+                pagina_diagnostico.screenshot(
+                    path=str(screenshot_path),
+                    full_page=True,
+                    timeout=15000,
+                )
+                log(f"Captura da falha salva em: {screenshot_path}")
+            except Exception as erro_screenshot:
+                log(f"Não foi possível salvar captura da falha: {erro_screenshot}")
+
+            try:
+                html_path.write_text(
+                    pagina_diagnostico.content(),
+                    encoding="utf-8",
+                )
+                log(f"HTML da tela com falha salvo em: {html_path}")
+            except Exception as erro_html:
+                log(f"Não foi possível salvar HTML da falha: {erro_html}")
 
         if (
             context is not None
@@ -2595,8 +2736,8 @@ def main():
         ):
             try:
                 aguardar_navegador(context)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("main", exc)
 
         raise
 

@@ -1,12 +1,17 @@
 import asyncio
 import json
+import os
 import re
 import sys
+from send_progress import observe_log, completed
+from operation_log import emit_log, log_ignored_exception
+from phase_confirmation import read_phase_rows, mismatched_phases, close_new_duplicate_requests, fill_empty_original_dates, validate_phase_targets
 import unicodedata
 from pathlib import Path
 from datetime import datetime
 
 from playwright.async_api import async_playwright
+from config import HEADLESS
 
 
 # ================================================================
@@ -16,8 +21,24 @@ from playwright.async_api import async_playwright
 BASE_URL = "https://promob.e-desk.com.br"
 
 BASE_DIR = Path(__file__).resolve().parent
-PROFILE_DIR = BASE_DIR / "perfil"
-LOG_DIR = BASE_DIR / "logs"
+
+# Dados graváveis do E-Desk não podem ficar dentro de Program Files.
+# Perfil, logs e diagnósticos ficam no LocalAppData do usuário.
+LOCAL_APP_DATA = Path(
+    os.environ.get(
+        "LOCALAPPDATA",
+        str(Path.home() / "AppData" / "Local"),
+    )
+)
+
+EDESK_DATA_DIR = Path(
+    os.environ.get("EDESK_DATA_DIR")
+    or LOCAL_APP_DATA / "Gerenciador de Horas" / "edesk_bot"
+)
+PROFILE_DIR = EDESK_DATA_DIR / "perfil"
+LOG_DIR = EDESK_DATA_DIR / "logs"
+
+PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 LOG_FILE = LOG_DIR / "exploracao_edesk.log"
@@ -45,21 +66,15 @@ PERMITIR_SALVAMENTO = True
 # ================================================================
 
 def log(msg):
-    texto = str(msg)
+    observe_log(msg)
+    emit_log(msg, f"[E-Desk][Python] [{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}]", LOG_FILE)
 
-    linha = (
-        f"[E-Desk][Python] "
-        f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] "
-        f"{texto}"
-    )
+_EXCECOES_IGNORADAS = set()
 
-    print(linha, flush=True)
 
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(linha + "\n")
-    except Exception:
-        pass
+def log_ignorado(contexto, exc):
+    log_ignored_exception(log, contexto, exc, _EXCECOES_IGNORADAS)
+
 
 
 # ================================================================
@@ -109,6 +124,7 @@ def somente_numeros(texto):
 
 def chave_fase(nome):
     valor = normalizar(nome)
+    valor = re.sub(r'\s*\(oh\)\s*$', '', valor).strip()
 
     # ------------------------------------------------------------
     # Remove prefixos usados pelo E-Desk
@@ -188,8 +204,8 @@ def formatar_data(valor):
             "%d/%m/%Y"
         )
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("formatar_data", exc)
 
     return valor
 
@@ -232,8 +248,8 @@ def remover_request_temporario(caminho):
 
             caminho.parent.rmdir()
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("remover_request_temporario", exc)
 
     except Exception as e:
 
@@ -487,8 +503,8 @@ async def localizar_primeiro_visivel(
             if frame not in raizes:
                 raizes.append(frame)
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("localizar_primeiro_visivel", exc)
 
     for raiz in raizes:
 
@@ -573,8 +589,8 @@ async def login_confirmado(page):
             except Exception:
                 return True
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("login_confirmado", exc)
 
     return False
 
@@ -610,8 +626,8 @@ async def tela_login_detectada(page):
             if marcador in url:
                 return True
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("tela_login_detectada", exc)
 
     return False
 
@@ -839,8 +855,8 @@ async def tentar_login_automatico(
 
                 return True
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("tentar_login_automatico", exc)
 
         await asyncio.sleep(
             0.5
@@ -912,8 +928,8 @@ async def esperar_login(
 
                 return True
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("esperar_login", exc)
 
         # ========================================================
         # LOGIN AUTOMÁTICO
@@ -1283,8 +1299,8 @@ async def pesquisar_solicitacao(
                     if numero_solicitacao in body_text:
                         numero_encontrado = True
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("pesquisar_solicitacao", exc)
 
                 # Se existe somente uma solicitação aberta após a
                 # pesquisa, também podemos considerá-la candidata.
@@ -1311,11 +1327,16 @@ async def pesquisar_solicitacao(
                             timeout=10000
                         )
 
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log_ignorado("pesquisar_solicitacao", exc)
 
                     await asyncio.sleep(1)
 
+                    # Search can open the request directly. These early exits
+                    # must apply the same duplicate cleanup as the grid route.
+                    await close_new_duplicate_requests(
+                        page.context, p, paginas_antes_pesquisa
+                    )
                     return p
 
             except Exception:
@@ -1336,8 +1357,8 @@ async def pesquisar_solicitacao(
                 if numero_solicitacao in texto_tabela:
                     break
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("pesquisar_solicitacao", exc)
 
         await asyncio.sleep(
             0.4
@@ -1573,8 +1594,8 @@ async def pesquisar_solicitacao(
                         timeout=2000
                     )
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("pesquisar_solicitacao", exc)
 
                 if numero_solicitacao in texto_pagina:
 
@@ -1596,11 +1617,16 @@ async def pesquisar_solicitacao(
                             timeout=10000
                         )
 
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log_ignorado("pesquisar_solicitacao", exc)
 
                     await asyncio.sleep(1)
 
+                    # Search can open the request directly. These early exits
+                    # must apply the same duplicate cleanup as the grid route.
+                    await close_new_duplicate_requests(
+                        page.context, p, paginas_antes_pesquisa
+                    )
                     return p
 
             except Exception:
@@ -1646,8 +1672,8 @@ async def pesquisar_solicitacao(
                 f"  Antes #{i}: {p.url}"
             )
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("pesquisar_solicitacao", exc)
 
     # ============================================================
     # DBLCLICK ÚNICO
@@ -1770,8 +1796,8 @@ async def pesquisar_solicitacao(
                 pagina_solicitacao = page
                 break
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("pesquisar_solicitacao", exc)
 
         await asyncio.sleep(
             0.2
@@ -1804,8 +1830,8 @@ async def pesquisar_solicitacao(
                 f"  Página #{i}: {p.url}"
             )
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("pesquisar_solicitacao", exc)
 
     if pagina_solicitacao is None:
 
@@ -1825,8 +1851,8 @@ async def pesquisar_solicitacao(
             timeout=10000
         )
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("pesquisar_solicitacao", exc)
 
     await asyncio.sleep(1)
 
@@ -1846,6 +1872,7 @@ async def pesquisar_solicitacao(
         f"{pagina_solicitacao.url}"
     )
 
+    await close_new_duplicate_requests(page.context, pagina_solicitacao, paginas_antes)
     return pagina_solicitacao
 
 # ================================================================
@@ -1890,8 +1917,8 @@ async def obter_estado_radtabstrip(page):
         if isinstance(dados, dict):
             return dados
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("obter_estado_radtabstrip", exc)
 
     return {}
 
@@ -1972,8 +1999,8 @@ async def obter_view_fases_info(page):
                     dados.get("html_tamanho") or 0
                 )
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("obter_view_fases_info", exc)
 
         try:
 
@@ -1995,8 +2022,8 @@ async def obter_view_fases_info(page):
         except Exception:
             resultado["inputs"] = 0
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("obter_view_fases_info", exc)
 
     return resultado
 
@@ -2169,8 +2196,8 @@ async def abrir_fases(page):
                 ).inner_text()
             ).strip()
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("abrir_fases", exc)
 
         log(
             f"Aba encontrada: {texto_aba or 'Fases'}"
@@ -2318,8 +2345,8 @@ async def abrir_fases(page):
                             or 2 in selecionados
                         )
 
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log_ignorado("abrir_fases", exc)
 
                 if selecionada_2:
 
@@ -2717,8 +2744,8 @@ async def diagnosticar_fases(page):
                     f"FRAME {i} | url={frame.url}"
                 )
 
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("diagnosticar_fases", exc)
 
     except Exception as e:
 
@@ -2871,8 +2898,8 @@ async def diagnosticar_fases(page):
                         f"class={classe}"
                     )
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("diagnosticar_fases", exc)
 
         except Exception as e:
 
@@ -2927,8 +2954,8 @@ async def diagnosticar_fases(page):
 
                     value_input = await inp.input_value()
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("diagnosticar_fases", exc)
 
                 classe_input = await inp.get_attribute(
                     "class"
@@ -2972,8 +2999,8 @@ async def diagnosticar_fases(page):
                         f"value={value_input}"
                     )
 
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("diagnosticar_fases", exc)
 
     except Exception as e:
 
@@ -3036,8 +3063,8 @@ async def diagnosticar_fases(page):
                             await inp.input_value()
                         )
 
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log_ignorado("diagnosticar_fases", exc)
 
                     classe_input = await inp.get_attribute(
                         "class"
@@ -3052,8 +3079,8 @@ async def diagnosticar_fases(page):
                         f"value={value_input}"
                     )
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("diagnosticar_fases", exc)
 
         else:
 
@@ -3115,8 +3142,8 @@ async def diagnosticar_fases(page):
                     f"class={classe_sel}"
                 )
 
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("diagnosticar_fases", exc)
 
     except Exception as e:
 
@@ -3187,8 +3214,8 @@ async def diagnosticar_fases(page):
                         texto
                     ).strip()
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("diagnosticar_fases", exc)
 
                 log(
                     f"ELEMENTO {i} | "
@@ -3198,8 +3225,8 @@ async def diagnosticar_fases(page):
                     f"texto={texto[:300]}"
                 )
 
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("diagnosticar_fases", exc)
 
     except Exception as e:
 
@@ -3258,8 +3285,8 @@ async def diagnosticar_fases(page):
                         texto_tabela
                     ).strip()
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("diagnosticar_fases", exc)
 
                 texto_tabela_normalizado = normalizar(
                     texto_tabela
@@ -3284,8 +3311,8 @@ async def diagnosticar_fases(page):
                         f"  texto={texto_tabela[:2000]}"
                     )
 
-            except Exception:
-                pass
+            except Exception as exc:
+                log_ignorado("diagnosticar_fases", exc)
 
     except Exception as e:
 
@@ -3317,8 +3344,8 @@ async def diagnosticar_fases(page):
                 f"Tamanho do arquivo HTML: {tamanho} bytes"
             )
 
-    except Exception:
-        pass
+    except Exception as exc:
+        log_ignorado("diagnosticar_fases", exc)
 
     # ============================================================
     # HTML DOS FRAMES
@@ -3488,6 +3515,8 @@ async def atualizar_fases(
                     nome_flutter
                 )
 
+                if chave in fases_recebidas:
+                    raise ValueError('A mesma fase foi enviada mais de uma vez. Confira os vinculos antes de enviar.')
                 fases_recebidas[chave] = {
                     "nome": nome_flutter,
                     "dataInicial": formatar_data(
@@ -3605,6 +3634,10 @@ async def atualizar_fases(
             qtd_inicio,
             qtd_fim,
         )
+
+        validate_phase_targets(
+            [item['nome'] for item in fases_recebidas.values()],
+            await nomes.all_text_contents(), chave_fase)
 
         for i in range(
             quantidade
@@ -3834,6 +3867,10 @@ async def atualizar_fases(
             # REGISTRAR RESULTADO
             # ========================================================
 
+            if i < qtd_inicio:
+                await fill_empty_original_dates(
+                    datas_inicio.nth(i), data_inicial_desejada, data_final_desejada)
+
             fases_atualizadas.append({
                 "nome": nome_edesk,
                 "dataInicial": data_inicial_desejada,
@@ -3983,7 +4020,7 @@ async def atualizar_fases(
 #
 # ================================================================
 
-async def salvar_fases(page):
+async def salvar_fases(page, fases_esperadas=None):
 
     log("")
     log("=" * 70)
@@ -4048,12 +4085,8 @@ async def salvar_fases(page):
 
         candidatos = []
 
-        elementos = page.locator(
-            "#cph1_rpvFasePro input, "
-            "#cph1_rpvFasePro button, "
-            "#cph1_rpvFasePro a, "
-            "#cph1_rpvFasePro [role='button']"
-        )
+        elementos = page.get_by_role('button', name=re.compile(r'^salvar$', re.I)).or_(
+            page.get_by_role('link', name=re.compile(r'^salvar$', re.I)))
 
         quantidade = await elementos.count()
 
@@ -4111,8 +4144,8 @@ async def salvar_fases(page):
                         )
                     ).strip()
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("salvar_fases", exc)
 
                 texto_busca = " ".join([
                     texto_elemento,
@@ -4188,8 +4221,8 @@ async def salvar_fases(page):
                             elemento
                         )
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log_ignorado("salvar_fases", exc)
 
             if len(candidatos_prioritarios) == 1:
 
@@ -4239,8 +4272,8 @@ async def salvar_fases(page):
                 f"  texto={await botao_salvar.inner_text()}"
             )
 
-        except Exception:
-            pass
+        except Exception as exc:
+            log_ignorado("salvar_fases", exc)
 
         await botao_salvar.wait_for(
             state="visible",
@@ -4251,10 +4284,16 @@ async def salvar_fases(page):
             "Clicando em SALVAR FASES..."
         )
 
-        await botao_salvar.click(
-            force=True,
-            timeout=15000,
-        )
+        if not fases_esperadas:
+            raise ValueError('Nenhuma fase disponível para confirmar o salvamento.')
+        async with page.expect_response(lambda response:
+                response.request.method == 'POST' and
+                '/Portal/Solicitacao.aspx' in response.url, timeout=20000) as saved_response:
+            await botao_salvar.click(timeout=15000)
+        response = await saved_response.value
+        await response.body()
+        if response.status >= 400:
+            raise ValueError('O E-Desk recusou o salvamento das fases.')
 
         log(
             "Clique em SALVAR executado."
@@ -4264,9 +4303,12 @@ async def salvar_fases(page):
             "Aguardando processamento do E-Desk..."
         )
 
-        await asyncio.sleep(
-            3
-        )
+        await page.reload(wait_until='domcontentloaded', timeout=30000)
+        if not await abrir_fases(page):
+            raise ValueError('Não foi possível reabrir as fases para confirmar o salvamento.')
+        differences = mismatched_phases(fases_esperadas, await read_phase_rows(page))
+        if differences:
+            raise ValueError(' '.join(differences))
 
         return {
             "salvo": True,
@@ -4291,8 +4333,9 @@ async def salvar_fases(page):
 # ================================================================
 
 async def executar():
-
+    global PERMITIR_SALVAMENTO
     request = ler_request()
+    PERMITIR_SALVAMENTO = bool(request and request.get('enviar') is True)
 
     if not request:
 
@@ -4385,7 +4428,7 @@ async def executar():
                     PROFILE_DIR
                 ),
 
-                headless=False,
+                headless=HEADLESS,
 
                 viewport={
                     "width": 1440,
@@ -4542,6 +4585,52 @@ async def executar():
             )
 
             # ====================================================
+            # SALVAMENTO
+            #
+            # Salva somente depois que o preenchimento terminou
+            # sem erros e pelo menos uma fase foi atualizada.
+            # ====================================================
+
+            resultado_salvamento = {
+                "salvo": False,
+                "mensagemSucesso": False,
+            }
+
+            if fases_atualizadas and not erros:
+
+                resultado_salvamento = await salvar_fases(
+                    page, fases_atualizadas
+                )
+
+                if not resultado_salvamento.get(
+                    "salvo",
+                    False
+                ):
+
+                    erro_salvamento = (
+                        resultado_salvamento.get(
+                            "erro"
+                        )
+                        or "Não foi possível salvar as fases no E-Desk."
+                    )
+
+                    erros.append(
+                        erro_salvamento
+                    )
+
+            salvo = bool(
+                resultado_salvamento.get(
+                    "salvo",
+                    False
+                )
+            )
+            if salvo:
+                for index in range(len(fases_atualizadas)):
+                    fases_atualizadas[index]['salva'] = True
+                    fases_atualizadas[index]['somentePreenchida'] = False
+                    completed(f'phase-{index}')
+
+            # ====================================================
             # RESULTADO
             # ====================================================
 
@@ -4565,23 +4654,29 @@ async def executar():
                 f"{len(erros)}"
             )
 
-            log(
-                "Nenhuma fase foi salva."
-            )
+            if salvo:
 
-            log(
-                "Nenhum botão Salvar foi acionado."
-            )
+                log(
+                    "Fases salvas no E-Desk."
+                )
+
+            else:
+
+                log(
+                    "As fases não foram salvas."
+                )
 
             responder({
 
                 "ok": (
                     len(erros) == 0
+                    and salvo
                 ),
 
                 "message": (
-                    "Datas das fases preenchidas no E-Desk "
-                    "sem salvar."
+                    "Fases atualizadas e salvas no E-Desk."
+                    if salvo
+                    else "As fases foram preenchidas, mas não foi possível salvar."
                 ),
 
                 "atualizadas": fases_atualizadas,
@@ -4625,28 +4720,23 @@ async def executar():
 
                     log("")
                     log("=" * 70)
-                    log("MODO TESTE - NAVEGADOR PERMANECERÁ ABERTO")
+                    log("ENCERRANDO A EXECUÇÃO DE FASES")
                     log("=" * 70)
 
                     log(
-                        "O navegador NÃO será fechado automaticamente."
+                        "Devolvendo o resultado ao aplicativo."
                     )
 
                     log(
-                        "As datas permanecerão visíveis "
-                        "para conferência manual."
+                        "O perfil e a sessão permanecem salvos."
                     )
 
                     log(
-                        "Nenhum botão Salvar será acionado."
-                    )
-
-                    log(
-                        f"Trava de segurança: "
+                        f"Salvamento habilitado: "
                         f"PERMITIR_SALVAMENTO={PERMITIR_SALVAMENTO}"
                     )
 
-                    await asyncio.Event().wait()
+                    await context.close()
 
                 except Exception as e:
 

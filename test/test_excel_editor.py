@@ -118,11 +118,11 @@ class ExcelEditorTests(unittest.TestCase):
         from cloud_run.main import app
         from local_edesk.files_server import app as files_app
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'Project.xlsm'
+            path = Path(directory).resolve() / 'Project.xlsm'
             path.write_bytes(b'fixture')
             ref = 'desktop-file://local/owner/12345678-1234-1234-1234-123456789012/' + quote(str(path), safe='')
             headers = {'Origin': 'https://gerenciador-horas.web.app', 'Authorization': 'Bearer fake'}
-            with patch.object(local_files, 'DB_PATH', Path(directory) / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
+            with patch.object(local_files, 'DB_PATH', Path(directory).resolve() / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
                 local_files._save('owner', ref, path, 'file')
                 for server, verifier in [(app, 'local_edesk.authentication.verify_token'), (files_app, 'local_edesk.files_server.verify_token')]:
                     for email, status in [('rodrigozaparolli79@gmail.com', 200), ('maiquel.elste@cyncly.com', 200), ('other@example.com', 200)]:
@@ -139,10 +139,10 @@ class ExcelEditorTests(unittest.TestCase):
         headers = {'Origin': 'https://gerenciador-horas.web.app', 'Authorization': 'Bearer fake'}
         owner = {'sub': 'owner', 'email': 'rodrigozaparolli79@gmail.com'}
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'Project.xlsm'
+            path = Path(directory).resolve() / 'Project.xlsm'
             path.write_bytes(b'fixture')
             reference = 'desktop-file://local/owner/12345678-1234-1234-1234-123456789012/' + quote(str(path), safe='')
-            with patch.object(local_files, 'DB_PATH', Path(directory) / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
+            with patch.object(local_files, 'DB_PATH', Path(directory).resolve() / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
                 local_files._save('owner', reference, path, 'file')
                 for server, verifier in [(app, 'local_edesk.authentication.verify_token'), (files_app, 'local_edesk.files_server.verify_token')]:
                     with self.subTest(server=server.name):
@@ -242,10 +242,10 @@ class ExcelEditorTests(unittest.TestCase):
         headers = {'Origin': 'https://gerenciador-horas.web.app', 'Authorization': 'Bearer fake'}
         owner = {'sub': 'owner', 'email': 'rodrigozaparolli79@gmail.com', 'email_verified': False}
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'Project.xlsm'
+            path = Path(directory).resolve() / 'Project.xlsm'
             path.write_bytes(b'fixture')
             reference = 'desktop-file://local/owner/12345678-1234-1234-1234-123456789012/' + quote(str(path), safe='')
-            with patch.object(local_files, 'DB_PATH', Path(directory) / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
+            with patch.object(local_files, 'DB_PATH', Path(directory).resolve() / 'files.sqlite3'), patch('cloud_run.main.LOCAL_MODE', True):
                 local_files._save('owner', reference, path, 'file')
                 with patch('local_edesk.authentication.verify_token', return_value=owner), patch('local_edesk.excel_editor.edit', return_value={'fields': [], 'tasks': []}) as editor:
                     response = app.test_client().post('/api/local-files', headers=headers,
@@ -276,7 +276,7 @@ class ExcelEditorTests(unittest.TestCase):
 
     def test_package_preserves_assets_and_formulas_while_patching_only_values(self):
         with tempfile.TemporaryDirectory() as directory:
-            source, target = Path(directory) / 'source.xlsm', Path(directory) / 'target.xlsm'
+            source, target = Path(directory).resolve() / 'source.xlsm', Path(directory).resolve() / 'target.xlsm'
             workbook = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="entry" sheetId="1" r:id="rId1"/></sheets></workbook>'
             rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'
             original = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="C2" s="4"/><c r="D2"><f>1+1</f><v>0</v></c></row></sheetData></worksheet>'

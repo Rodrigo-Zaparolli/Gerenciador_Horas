@@ -273,7 +273,7 @@ print('RESTARTED_PATHS_OK')
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.db = patch.object(local_files, 'DB_PATH', self.root / 'files.db')
         self.db.start()
         self.legacy = patch.object(local_files, 'LEGACY_DB_PATH', self.root / 'legacy' / 'local-files.sqlite3')

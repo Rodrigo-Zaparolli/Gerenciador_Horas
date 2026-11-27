@@ -26,7 +26,7 @@ class IntegrationReleaseTest(unittest.TestCase):
 
     def ps(self, code):
         helper = str(ROOT / 'scripts/integration_release.ps1').replace("'", "''")
-        result = subprocess.run(['powershell', '-NoProfile', '-Command',
+        result = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
             "$ErrorActionPreference='Stop'; . '" + helper + "'; " + code],
             capture_output=True, text=True, timeout=30)
         return result
@@ -73,7 +73,7 @@ class IntegrationReleaseTest(unittest.TestCase):
     def test_missing_packages_abort_release_before_build_or_manifest_changes(self):
         manifest = ROOT / 'build/web/web-release.json'
         before = manifest.read_bytes() if manifest.exists() else None
-        result = subprocess.run(['powershell', '-NoProfile', '-File',
+        result = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
             str(ROOT / 'scripts/build_web_release.ps1'), '-PackageDirectory',
             str(self.root), '-FlutterPath', 'SHOULD_NOT_RUN.invalid'],
             capture_output=True, text=True, timeout=30)

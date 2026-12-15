@@ -116,20 +116,32 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
         12,
         (i) => MonthlyPerformanceData(DateTime(widget.year, i + 1), widget.logs)
             .billed);
-    Widget sidebar(double height) => SizedBox(
-        height: height,
-        child: Column(children: [
+    Widget sidebar(double height) => ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           goalCard,
           const SizedBox(height: 12),
-          Expanded(
+          SizedBox(
+              height: 180,
               child: surface(AnnualPerformanceChart(
-            year: widget.year,
-            totals: annualTotals,
-            goals: widget.goals,
-            selectedMonth: month,
-            color: widget.chargedColor,
-            onMonthSelected: (value) => setState(() => month = value),
-          ))),
+                year: widget.year,
+                totals: annualTotals,
+                goals: widget.goals,
+                selectedMonth: month,
+                color: widget.chargedColor,
+                onMonthSelected: (value) => setState(() => month = value),
+              ))),
+          const SizedBox(height: 12),
+          MonthlyBillingRhythm(
+              month: date,
+              now: widget.now ?? DateTime.now(),
+              goalMinutes: goal,
+              billedMinutes: data.billed,
+              averageMinutes: data.billedDailyAverage,
+              activeDays: data.activeDays,
+              dailyCapacityMinutes: widget.dailyCapacityMinutes,
+              compact: true,
+              color: widget.chargedColor),
         ]));
     Widget monthControls() => Row(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
@@ -188,67 +200,75 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
       ]);
     }
 
-    Widget monthly(double plotHeight) => surface(LayoutBuilder(
-        builder: (context, box) =>
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 10,
-                  runSpacing: 6,
-                  children: [
-                    const Text('Desempenho mensal',
-                        style: TextStyle(
-                            fontSize: 19, fontWeight: FontWeight.w800)),
-                    monthControls(),
-                    if (widget.settings != null) widget.settings!,
-                  ]),
-              const SizedBox(height: 6),
-              totals(box.maxWidth),
-              const SizedBox(height: 8),
-              const Text('Horas registradas por dia',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Wrap(spacing: 18, children: [
-                legend('Cobradas', widget.chargedColor),
-                legend('Demais horas', widget.otherColor)
-              ]),
-              const SizedBox(height: 8),
-              if (data.worked == 0)
-                SizedBox(
-                    height: plotHeight,
-                    child: const Center(
-                        child: Text('Nenhuma hora registrada neste mês.')))
-              else
-                LayoutBuilder(
-                    builder: (context, c) => SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: SizedBox(
-                            width: math.max(
-                                c.maxWidth, data.charged.length * 23.0 + 50),
-                            height: plotHeight,
-                            child: chart(data)))),
-            ])));
+    Widget dailyPlot(double plotHeight) => LayoutBuilder(builder: (context, c) {
+          final height = c.hasBoundedHeight ? c.maxHeight : plotHeight;
+          if (data.worked == 0) {
+            return SizedBox(
+                height: height,
+                child: const Center(
+                    child: Text('Nenhuma hora registrada neste mês.')));
+          }
+          return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                  width: math.max(c.maxWidth, data.charged.length * 23.0 + 50),
+                  height: height,
+                  child: chart(data)));
+        });
+    Widget monthly(double plotHeight, {double? height}) => SizedBox(
+        key: const ValueKey('monthly-performance-panel'),
+        height: height,
+        child: surface(LayoutBuilder(
+            builder: (context, box) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 6,
+                          children: [
+                            const Text('Desempenho mensal',
+                                style: TextStyle(
+                                    fontSize: 19, fontWeight: FontWeight.w800)),
+                            monthControls(),
+                            if (widget.settings != null) widget.settings!,
+                          ]),
+                      const SizedBox(height: 6),
+                      totals(box.maxWidth),
+                      const SizedBox(height: 8),
+                      const Text('Horas registradas por dia',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      Wrap(spacing: 18, children: [
+                        legend('Cobradas', widget.chargedColor),
+                        legend('Demais horas', widget.otherColor)
+                      ]),
+                      const SizedBox(height: 8),
+                      if (height != null)
+                        Expanded(child: dailyPlot(plotHeight))
+                      else
+                        dailyPlot(plotHeight),
+                    ]))));
+    final textHeightAdjustment =
+        math.max(0, MediaQuery.textScalerOf(context).scale(14) / 14 - 1) * 240;
     return LayoutBuilder(
         builder: (context, c) =>
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (c.maxWidth >= 1050)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: monthly(92)),
+                  Expanded(
+                      child: monthly(190,
+                          height: (400 + textHeightAdjustment).toDouble())),
                   const SizedBox(width: 12),
-                  SizedBox(width: c.maxWidth * .32, child: sidebar(272)),
+                  SizedBox(width: c.maxWidth * .32, child: sidebar(0)),
                 ])
-              else ...[monthly(190), const SizedBox(height: 12), sidebar(280)],
-              const SizedBox(height: 12),
-              MonthlyBillingRhythm(
-                  month: date,
-                  now: widget.now ?? DateTime.now(),
-                  goalMinutes: goal,
-                  billedMinutes: data.billed,
-                  averageMinutes: data.billedDailyAverage,
-                  activeDays: data.activeDays,
-                  dailyCapacityMinutes: widget.dailyCapacityMinutes,
-                  color: widget.chargedColor),
+              else ...[
+                monthly(190),
+                const SizedBox(height: 12),
+                sidebar(0),
+              ],
               const SizedBox(height: 12),
               surface(
                   Wrap(spacing: 30, runSpacing: 8, children: [

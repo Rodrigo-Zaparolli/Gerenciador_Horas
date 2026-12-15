@@ -1,12 +1,7 @@
 {
   "changes": [
-    "Central de Alertas usa os mesmos vencimentos da Central de Prazos, incluindo os proximos sete dias e sem confundir inicio com vencimento.",
-    "Solicitacoes: cabecalhos com largura propria e rolagem horizontal para evitar sobreposicao.",
-    "Planilha: horarios auxiliares de inicio e duracao ocultos em Informacoes de entrada, preservando os valores do arquivo.",
-    "Projetos Finalizados: 20 projetos por pagina por padrao, com opcao de 15.",
-    "Metricas: painel compacto Ritmo de cobranca com media diaria, horas por dia para atingir a meta e ajuste dos dias disponiveis.",
-    "Projetos: pesquisa movida para o painel de filtros, liberando espaco no cabecalho e preservando o perfil.",
-    "Cabecalho: mostra a versao em uso V02. Solicitacoes exibe o texto completo Vencem em 7 dias.",
-    "Checklist, Orientacoes e Cadastro de Trabalhos usam cartoes compactos e a secao Boas praticas de organizacao."
+    "Metricas: Ritmo de cobranca posicionado abaixo da Visao anual, na coluna direita.",
+    "Altura ajustada no Desempenho mensal e cartoes de Ritmo de cobranca mais baixos, com ajuste de dias no titulo.",
+    "Corrige o saldo da meta no navegador: horas restantes divididas pelos dias uteis disponiveis, sem informar Meta atingida antes da hora."
   ]
 }

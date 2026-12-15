@@ -1,4 +1,5 @@
 import 'business_days.dart';
+import 'dart:math' as math;
 
 /// A read-only forecast in integer minutes; it never modifies recorded hours.
 class MonthlyBillingPlan {
@@ -15,7 +16,9 @@ class MonthlyBillingPlan {
   DateTime get lastDay => DateTime(month.year, month.month + 1, 0);
   bool get closed => DateTime.utc(lastDay.year, lastDay.month, lastDay.day)
       .isBefore(DateTime.utc(now.year, now.month, now.day));
-  int get remainingMinutes => (goalMinutes - billedMinutes).clamp(0, 1 << 40);
+  // Do not use a bit-shift upper bound: JavaScript's 32-bit shifts can turn
+  // that bound into zero and incorrectly report that the goal was reached.
+  int get remainingMinutes => math.max(0, goalMinutes - billedMinutes);
   int get businessDays {
     if (closed) return 0;
     final tomorrow = DateTime(now.year, now.month, now.day + 1);

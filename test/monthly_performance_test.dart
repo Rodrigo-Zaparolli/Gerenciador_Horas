@@ -5,6 +5,7 @@ import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/core/theme/app_theme.dart';
 import 'package:gerenciador_horas/domain/models/dashboard_models.dart';
 import 'package:gerenciador_horas/features/metrics/monthly_performance.dart';
+import 'package:gerenciador_horas/features/metrics/monthly_billing_rhythm.dart';
 
 TimeLog log(DateTime date, int minutes, String type) => TimeLog(
     id: '$date$type',
@@ -18,6 +19,38 @@ TimeLog log(DateTime date, int minutes, String type) => TimeLog(
     isRegistered: true);
 
 void main() {
+  testWidgets(
+      'billing rhythm sits below annual view and uses the monthly balance',
+      (tester) async {
+    tester.view.physicalSize = const Size(1920, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+      body: SingleChildScrollView(
+          child: MonthlyPerformance(
+        year: 2026,
+        now: DateTime(2026, 12, 15),
+        goals: List.filled(12, 5400),
+        chargedColor: Colors.green,
+        otherColor: Colors.grey,
+        logs: [log(DateTime(2026, 12, 15), 4290, 'Hs Cobradas')],
+      )),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Meta atingida'), findsNothing);
+    expect(find.text('01:33'), findsOneWidget);
+    expect(find.text('18:30 / 12 dias'), findsOneWidget);
+    final annual = tester.getRect(find.byType(AnnualPerformanceChart));
+    final rhythm = tester.getRect(find.byType(MonthlyBillingRhythm));
+    final monthly =
+        tester.getRect(find.byKey(const ValueKey('monthly-performance-panel')));
+    expect(rhythm.top, greaterThan(annual.bottom));
+    expect(rhythm.left, greaterThan(monthly.right));
+    expect(rhythm.height, lessThan(160));
+    expect(monthly.height, 400);
+    expect(tester.takeException(), isNull);
+  });
   test('daily labels identify weekends using the displayed month and year', () {
     expect(monthlyDayLabel(DateTime(2026, 10, 3)), '03\nSáb');
     expect(monthlyDayLabel(DateTime(2026, 10, 4)), '04\nDom');

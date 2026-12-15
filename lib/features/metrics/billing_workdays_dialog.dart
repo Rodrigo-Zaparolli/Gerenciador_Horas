@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../domain/models/billing_work_calendar.dart';
+import 'billing_leave_dialog.dart';
 
 class BillingWorkdaysSelection {
   const BillingWorkdaysSelection(this.calendar, this.overrideDays);
@@ -27,7 +28,6 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
   late List<DateTime> _holidays;
   int? _override;
   bool _invalid = false;
-  BillingLeaveKind _kind = BillingLeaveKind.individual;
   BillingWorkCalendar get _calendar =>
       BillingWorkCalendar(leaves: _leaves, holidays: _holidays);
   String date(DateTime day) =>
@@ -54,22 +54,21 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
     _days.text = '${_calendar.workdays(widget.month)}';
   }
 
-  Future<void> addLeave() async {
-    final range = await showDateRangePicker(
+  Future<void> addLeave([int? index]) async {
+    final range = await showDialog<DateTimeRange>(
         context: context,
-        initialEntryMode: DatePickerEntryMode.input,
-        initialDateRange: DateTimeRange(
-            start: widget.month,
-            end: DateTime(widget.month.year, widget.month.month + 1, 0)),
-        firstDate: DateTime(widget.month.year - 5),
-        lastDate: DateTime(widget.month.year + 6),
-        helpText: 'Período de férias — início e fim inclusivos',
-        saveText: 'Adicionar',
-        confirmText: 'Adicionar',
-        cancelText: 'Cancelar');
+        builder: (_) => BillingLeaveDialog(
+            month: widget.month,
+            initial: index == null ? null : _leaves[index],
+            holidays: _holidays));
     if (!mounted || range == null) return;
     setState(() {
-      _leaves.add(BillingLeavePeriod(range.start, range.end, kind: _kind));
+      final leave = BillingLeavePeriod(range.start, range.end);
+      if (index == null) {
+        _leaves.add(leave);
+      } else {
+        _leaves[index] = leave;
+      }
       automatic();
     });
   }
@@ -109,7 +108,7 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
                           'Mês: ${widget.month.month.toString().padLeft(2, '0')}/${widget.month.year}'),
                       const SizedBox(height: 8),
                       const Text(
-                          'Informe os dias de trabalho do mês inteiro. O necessário por dia divide o saldo da meta pelos dias de trabalho restantes após hoje. Fins de semana, férias e folgas são descontados automaticamente.'),
+                          'A contagem usa os mesmos dias úteis do planejamento anual. O necessário por dia divide o saldo da meta pelos dias de trabalho restantes após hoje. Fins de semana, férias e folgas são descontados automaticamente.'),
                       const SizedBox(height: 14),
                       TextFormField(
                           controller: _days,
@@ -121,7 +120,7 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
                           decoration: InputDecoration(
                               labelText: 'Dias de trabalho no mês',
                               helperText:
-                                  'Automático: ${_calendar.workdays(widget.month)} dias',
+                                  'Planejamento anual (automático): ${_calendar.workdays(widget.month)} dias',
                               errorText:
                                   _invalid ? 'Informe de 0 a 31 dias.' : null),
                           onChanged: (value) => setState(() {
@@ -136,36 +135,20 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
                       const Divider(),
                       const Text('Férias',
                           style: TextStyle(fontWeight: FontWeight.w700)),
-                      Wrap(
-                          spacing: 12,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SizedBox(
-                                width: 180,
-                                child: DropdownButton<BillingLeaveKind>(
-                                    isExpanded: true,
-                                    value: _kind,
-                                    items: const [
-                                      DropdownMenuItem(
-                                          value: BillingLeaveKind.individual,
-                                          child: Text('Individuais')),
-                                      DropdownMenuItem(
-                                          value: BillingLeaveKind.collective,
-                                          child: Text('Coletivas'))
-                                    ],
-                                    onChanged: (value) => setState(
-                                        () => _kind = value ?? _kind))),
-                            TextButton.icon(
-                                key: const ValueKey('add-billing-leave'),
-                                onPressed: addLeave,
-                                icon: const Icon(Icons.add),
-                                label: const Text('Adicionar período')),
-                          ]),
+                      TextButton.icon(
+                          key: const ValueKey('add-billing-leave'),
+                          onPressed: () => addLeave(),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Adicionar período')),
                       for (var i = 0; i < _leaves.length; i++)
                         Row(children: [
                           Expanded(
                               child: Text(
-                                  '${_leaves[i].kind == BillingLeaveKind.collective ? 'Coletivas' : 'Individuais'}: ${date(_leaves[i].start)} a ${date(_leaves[i].end)}')),
+                                  'Férias: ${date(_leaves[i].start)} a ${date(_leaves[i].end)}')),
+                          IconButton(
+                              tooltip: 'Editar período',
+                              onPressed: () => addLeave(i),
+                              icon: const Icon(Icons.edit_outlined, size: 18)),
                           IconButton(
                               tooltip: 'Remover período',
                               onPressed: () => setState(() {

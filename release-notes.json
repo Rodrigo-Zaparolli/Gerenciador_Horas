@@ -1,6 +1,7 @@
 {
   "changes": [
-    "Necessario por dia recalcula o saldo da meta dividido pelos dias de trabalho restantes apos hoje, descontando ferias e folgas.",
-    "Novas horas cobradas reduzem o ritmo necessario; a meta atingida zera a necessidade diaria nas Metricas e na Evolucao de horas."
+    "Calendario de trabalho simplificado: ferias sem categorias, com edicao dos periodos existentes.",
+    "Dois calendarios para inicio e termino, com digitacao DDMMYYYY e formatacao automatica das datas.",
+    "Contagem de dias uteis compartilhada com o planejamento anual, sem descontar ferias sobrepostas duas vezes."
   ]
 }

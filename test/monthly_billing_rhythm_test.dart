@@ -77,21 +77,19 @@ void main() {
     await open(tester, 1366, userId: 'vacation-account');
     await tester.tap(find.byKey(const ValueKey('edit-billing-days')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Individuais'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Coletivas').last);
-    await tester.pumpAndSettle();
+    expect(find.text('Individuais'), findsNothing);
+    expect(find.text('Coletivas'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('add-billing-leave')));
     await tester.pumpAndSettle();
-    final dates = find.descendant(
-        of: find.byType(DateRangePickerDialog),
-        matching: find.byType(TextField));
-    expect(dates, findsNWidgets(2));
-    await tester.enterText(dates.at(0), '12/19/2026');
-    await tester.enterText(dates.at(1), '12/31/2026');
+    expect(find.byType(CalendarDatePicker), findsNWidgets(2));
+    await tester.enterText(
+        find.byKey(const ValueKey('leave-start')), '19122026');
+    await tester.enterText(find.byKey(const ValueKey('leave-end')), '31122026');
+    await tester.pumpAndSettle();
+    expect(find.text('19/12/2026'), findsOneWidget);
     await tester.tap(find.text('Adicionar').last);
     await tester.pumpAndSettle();
-    expect(find.text('Coletivas: 19/12/2026 a 31/12/2026'), findsOneWidget);
+    expect(find.text('Férias: 19/12/2026 a 31/12/2026'), findsOneWidget);
     if (Platform.environment['BILLING_CALENDAR_CAPTURE']
         case final String destination) {
       await tester.runAsync(() async {

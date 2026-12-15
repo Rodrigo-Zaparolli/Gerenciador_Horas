@@ -1,6 +1,9 @@
 import '../features/reminders/personal_reminders.dart';
 import '../core/theme/app_background.dart';
 import 'dart:async';
+import '../features/admin/account_access_controller.dart';
+import '../features/admin/usage_recorder.dart';
+import '../shared/widgets/cabecalho.dart';
 import '../core/platform/pilot_route.dart';
 import '../features/assistant/beta_access.dart';
 import '../features/assistant/beta_assistant.dart';
@@ -37,6 +40,34 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final FirebaseService _firebaseService = FirebaseService();
 
+  static const _modules = [
+    'projects',
+    'formats',
+    'metrics',
+    'completed',
+    'orientations',
+    'hours',
+    'checklists',
+    'requests'
+  ];
+  void _accessChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Widget _moduleScreen(int index, Widget screen) {
+    final access = AccountAccessController.instance;
+    if (access.allows(_modules[index])) return screen;
+    return Scaffold(
+        appBar: Cabecalho(
+            selectedIndex: _selectedIndex,
+            onSelectTab: _onSelectTab,
+            searchQuery: '',
+            onSearchChanged: (_) {},
+            userName: _userName),
+        body: const Center(
+            child: Text('Este módulo não foi liberado para sua conta.')));
+  }
+
   int _selectedIndex = 0;
   int _dashboardEntryVersion = 0;
   final Set<int> _visitedTabs = {0};
@@ -57,6 +88,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final account = FirebaseAuth.instance.currentUser;
     if (redirectPilotAccount(uid: account?.uid, email: account?.email)) return;
 
+    AccountAccessController.instance.addListener(_accessChanged);
+    unawaited(UsageRecorder.instance.registerSession());
     _loadUserData();
     _loadWorkFormats();
   }
@@ -109,6 +142,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       return;
     }
 
+    if (!AccountAccessController.instance.allows(_modules[index])) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Módulo sem acesso. Consulte o administrador.')));
+      return;
+    }
+    unawaited(UsageRecorder.instance.record(_modules[index], 'screen_open'));
     if (index != 5) unawaited(_timeLogStore.setHistoryPeriod(null, null));
 
     // Sempre que voltar para o Dashboard,
@@ -269,18 +308,21 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         children: [
           for (var index = 0; index < screens.length; index++)
             _visitedTabs.contains(index)
-                ? screens[index]
+                ? _moduleScreen(index, screens[index])
                 : const SizedBox.shrink(),
         ],
       ),
     );
     final user = FirebaseAuth.instance.currentUser;
+    final tracked = Listener(
+        onPointerDown: (_) => UsageRecorder.instance.touch(_modules[safeIndex]),
+        child: dashboardContent);
     final content = user == null
-        ? dashboardContent
+        ? tracked
         : PersonalReminderHost(
             key: ValueKey('reminders/${user.uid}'),
             owner: user.uid,
-            child: dashboardContent);
+            child: tracked);
     if (!BetaAccess.allows(uid: user?.uid, email: user?.email)) return content;
     return BetaAssistant(
         key: ValueKey('beta/${user!.uid}'),
@@ -315,6 +357,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   void dispose() {
+    AccountAccessController.instance.removeListener(_accessChanged);
     _timeLogStore.dispose();
     super.dispose();
   }

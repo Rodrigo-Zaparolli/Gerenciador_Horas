@@ -1,0 +1,124 @@
+CENTRAL ADMINISTRATIVA 3.0 — PRÉVIA NAVEGÁVEL
+Data: 02/12/2026
+
+ENDEREÇOS
+Prévia: http://127.0.0.1:8878/admin_preview_v3.html
+Capturas: http://127.0.0.1:8878/admin_preview_v3_captures/
+Anterior: http://127.0.0.1:8878/admin_preview.html
+
+ESCOPO
+Somente a demonstração HTML foi criada. Nenhum arquivo Flutter, integração,
+regra Firebase, conta real ou configuração de produção foi alterado nesta etapa.
+Nenhum commit, push ou deploy foi realizado. Implementação definitiva aguarda
+aprovação visual. As versões anteriores das prévias foram preservadas.
+
+ARQUIVOS CRIADOS
+tool/admin_preview_v3.html: estrutura, cabeçalho original e quatro abas.
+tool/admin_preview_v3.css: design, temas centralizados e responsividade.
+tool/admin_preview_v3_data.js: base fictícia única e determinística.
+tool/admin_preview_v3.js: indicadores, filtros e renderização das quatro abas.
+tool/admin_preview_v3_interactions.js: drawers, formulários, ações e persistência.
+tool/admin_preview_v3_wave.svg: ondas vetoriais decorativas adaptadas ao tema.
+tool/admin_preview_v3_captures/index.html: galeria das capturas.
+tool/admin_preview_v3_captures/overview.png
+tool/admin_preview_v3_captures/users.png
+tool/admin_preview_v3_captures/ratings.png
+tool/admin_preview_v3_captures/feedback.png
+tool/admin_preview_v3_captures/overview_1366.png
+tool/ADMIN_PREVIEW_V3_ENTREGA.txt: este relatório.
+
+ARQUIVOS ANTERIORES MODIFICADOS
+Nenhum arquivo da aplicação ou das prévias anteriores foi modificado nesta etapa.
+O teste de navegador e evidências intermediárias estão em .dart_tool e não
+participam da aplicação Flutter.
+
+FUNCIONALIDADES DEMONSTRATIVAS
+1. Visão geral:
+   - Seis indicadores calculados da base compartilhada.
+   - Gráfico de tempo ativo/acessos/usuários ativos com seleção e tooltips.
+   - Rosca de funcionalidades com legenda interativa; denominador explícito.
+   - Médias por critério, participação e indicador circular.
+   - Atividades recentes clicáveis e resumos de feedbacks com acesso aos detalhes.
+   - Tendências e sparklines calculados dos eventos/sessões fictícios, sem
+     comparativos inventados independentes da base.
+2. Usuários e atividades:
+   - Pesquisa instantânea, filtros de perfil, acesso, atividade e avaliação.
+   - Ordenação, paginação e alternância usuários/histórico.
+   - Drawer lateral com resumo, timeline filtrável, avaliação e acessos.
+   - Permissões simuladas por módulo: sem acesso, leitura e edição.
+   - Liberação demonstrativa de E-Desk e BETA; administrador protegido.
+   - Acesso habilitado, atividade recente e presença online não são equivalentes.
+3. Avaliações:
+   - Média vigente, distribuição 1–5, participação, radar e comparação de critérios.
+   - Histórico global reconstruído a partir da última revisão por usuário em cada
+     data; não é a média das respostas atuais agrupada retroativamente.
+   - Histórico individual completo, comentário e notas de cada revisão.
+   - Formulário voluntário com sete critérios, comentário opcional e atualização.
+   - Uma avaliação vigente por usuário. Ausência não vale zero.
+   - Filtros de nota e versão; período global também filtra respostas atuais.
+4. Feedbacks e melhorias:
+   - Lista e Kanban de seis estágios, arrastar/soltar e seletor acessível por card.
+   - Pesquisa, filtro de status e prioridade, respostas e histórico.
+   - Drawer com descrição, status, prioridade, respostas e observações internas.
+   - Canal “Sua opinião importa” com categorias, envio e acompanhamento.
+   - Visão de acompanhamento do usuário não inclui observações internas.
+5. Recursos compartilhados:
+   - Filtro global 7/30/90 dias, histórico completo e período personalizado.
+   - Exportação CSV do recorte da aba; BOM UTF-8 e proteção de fórmulas no CSV.
+   - Seis temas: Claro, Escuro, Intermediário, Black, Azul petróleo e Oceano.
+   - Notificações internas demonstrativas com marcação de leitura.
+   - Persistência local isolada na chave gerenciador-admin-preview-v3.
+   - Restauração somente dos dados dessa demonstração, com confirmação.
+   - Navegação por teclado, foco no drawer, Escape e tooltips de gráficos.
+
+BASE E CONSISTÊNCIA
+- Oito usuários inteiramente fictícios, com e-mails example.invalid.
+- Data de referência fixa em 02/12/2026 para manter os exemplos reproduzíveis.
+- Indicadores derivam dos mesmos usuários, eventos, sessões e avaliações.
+- “Ainda não avaliaram” considera toda a base; “participação no recorte” considera
+  as respostas filtradas sobre os oito usuários. A interface explicita o universo.
+- Ativos hoje e ativos em sete dias possuem janelas fixas identificadas; os
+  demais indicadores respeitam o filtro global.
+- A legenda da rosca pode ocultar grupos, mas os percentuais continuam referidos
+  ao total original de ações do período, conforme o texto explicativo.
+- Alterações feitas pelo visitante são simuladas e persistem apenas nesse
+  navegador. Restaurar demonstração recupera a base original.
+
+BIBLIOTECAS
+HTML, CSS, JavaScript e SVG nativos. Nenhuma biblioteca externa, CDN, pacote
+ou dependência foi instalada. Ícones vetoriais locais. Gráficos SVG e CSS
+calculados dos dados, sem screenshots usados como componentes funcionais.
+
+TESTES REALIZADOS
+- Sintaxe dos três scripts validada com node --check.
+- Edge/Chromium local via Playwright já disponível no ambiente.
+- Navegação entre abas, gráficos, tooltips, filtros, ordenação e paginação.
+- Drawer de usuário, permissões, timeline e histórico de avaliação.
+- Formulário com sete critérios obrigatórios, atualização sem voto duplicado.
+- Feedback, mudança de status/prioridade, arrastar card no Kanban, respostas,
+  observações internas e acompanhamento do usuário sem essas observações.
+- CSV baixado e conteúdo verificado; persistência após reload e restauração.
+- Notificações lidas e datas personalizadas inválidas/válidas.
+- 120 combinações desktop: 4 abas × 6 temas × 5 resoluções:
+  1366×768, 1600×900, 1920×1080, 2560×1440 e 3440×1440.
+- Nenhuma rolagem horizontal da página nessas combinações.
+- Nenhum erro JavaScript capturado no navegador durante os cenários.
+- Inspeção visual das quatro abas e captura adicional de notebook.
+- Em 1366×768, a página completa da visão geral mede aproximadamente 778 px:
+  principais painéis visíveis e pequena rolagem para o rodapé.
+
+LIMITAÇÕES INTENCIONAIS
+- Não mede usuários reais, não executa envios e não conecta Firebase/E-Desk.
+- A navegação original do Gerenciador é representada no cabeçalho; as demais
+  telas de negócio não foram reproduzidas. Administração é acessada pelo perfil.
+- Botão de voz é ilustrativo e não ativa microfone. Não há solicitação de acesso
+  ao dispositivo ou autenticação real.
+- Exportação é CSV, não relatório PDF.
+- A evolução histórica global usa toda a base de revisões dentro da janela de
+  datas; filtros de nota/versão afetam apenas a análise das respostas atuais.
+- localStorage pode ser indisponível por política do navegador; nesse caso,
+  alterações permanecem somente na abertura atual, com aviso.
+- O layout da prévia não altera a implementação Flutter existente. Recursos
+  demonstrados aqui exigem aprovação e implementação posterior no sistema.
+
+AGUARDAR APROVAÇÃO VISUAL ANTES DA IMPLEMENTAÇÃO DEFINITIVA.

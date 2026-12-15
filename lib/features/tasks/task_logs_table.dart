@@ -5,6 +5,8 @@ import '../../core/theme/cores_app.dart';
 import '../../domain/models/dashboard_models.dart';
 import '../../domain/models/work_duration.dart';
 import 'task_hours_filter.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../data/services/hours_delivery_state.dart';
 
 enum TaskLogAction { edit, delete, send, reviewDay, register }
 
@@ -49,11 +51,18 @@ class _TaskLogsTableState extends State<TaskLogsTable> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+      valueListenable: HoursDeliveryState.revision,
+      builder: (context, _, child) => _buildTable(context));
+
+  Widget _buildTable(BuildContext context) {
+    String? owner;
+    try { owner = FirebaseAuth.instance.currentUser?.uid; } catch (_) {}
     if (widget.logs.isEmpty) {
       return Center(
           child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.search_off, size: 42, color: CoresApp.destaque),
                 const SizedBox(height: 12),
@@ -110,6 +119,9 @@ class _TaskLogsTableState extends State<TaskLogsTable> {
                               final index = first + pageIndex;
                               final log = widget.logs[index];
                               final charged = taskLogIsCharged(log);
+                              final delivery = HoursDeliveryState.status(
+                                  owner, log);
+                              final pendingDelivery = delivery == 'not_sent' || delivery == 'uncertain';
                               final color = charged
                                   ? CoresApp.sucesso
                                   : Colors.amber.shade700;
@@ -118,7 +130,9 @@ class _TaskLogsTableState extends State<TaskLogsTable> {
                               return Container(
                                   key: ValueKey(taskLogKey(log)),
                                   decoration: BoxDecoration(
-                                    color: widget.selected
+                                    color: pendingDelivery
+                                        ? (delivery == 'not_sent' ? Colors.red : Colors.amber).withValues(alpha: .12)
+                                        : widget.selected
                                             .contains(taskLogKey(log))
                                         ? CoresApp.destaque
                                             .withValues(alpha: .1)
@@ -177,7 +191,15 @@ class _TaskLogsTableState extends State<TaskLogsTable> {
                                                         'Registro administrativo pendente',
                                                         style: TextStyle(
                                                             color: Colors.amber,
-                                                            fontSize: 13))
+                                                            fontSize: 13)),
+                                                  if (pendingDelivery)
+                                                    Text(delivery == 'not_sent'
+                                                        ? 'Não enviado ao E-Desk'
+                                                        : 'Envio sem confirmação — conferir no E-Desk',
+                                                        style: TextStyle(
+                                                            color: delivery == 'not_sent' ? Colors.redAccent : Colors.amber,
+                                                            fontSize: 12,
+                                                            fontWeight: FontWeight.w600)),
                                                 ]),
                                             210),
                                         Expanded(

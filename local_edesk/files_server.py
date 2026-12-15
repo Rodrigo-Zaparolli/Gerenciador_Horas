@@ -59,6 +59,10 @@ def open_files():
     if not isinstance(body, dict):
         return jsonify(message='Solicitação inválida.'), 400
     try:
+        from local_edesk.account_authorization import denied_for
+        denial = denied_for(user, token, request.path, body)
+        if denial:
+            return jsonify(message=denial), 403
         return jsonify(execute(user['sub'], body, verified_user=user))
     except Exception as error:
         payload, status = file_failure(error, str(body.get('action', '')))

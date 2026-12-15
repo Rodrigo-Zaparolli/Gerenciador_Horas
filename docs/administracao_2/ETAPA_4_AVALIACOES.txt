@@ -1,0 +1,94 @@
+CENTRAL ADMINISTRATIVA 2.0 — ETAPA 4: AVALIAÇÕES
+Data: 02/12/2026
+Situação: implementação local. Nenhum commit, push ou deploy nesta etapa.
+
+ENTREGA
+- Entrada voluntária e permanente “Avaliar o sistema” no menu do perfil,
+  condicionada à mesma flag ADMIN_ACCESS_ENABLED do módulo administrativo.
+  Não há abertura automática, lembretes recorrentes ou solicitação invasiva.
+- Sete critérios de 1 a 5: satisfação geral, facilidade, design, desempenho,
+  funcionalidades, estabilidade e confiança. Comentário opcional de até 4000
+  caracteres e pergunta complementar solicitada.
+- Carregamento da avaliação vigente e atualização com revisão esperada.
+  Reutiliza a transação da etapa 2: resposta atual e histórico imutável atômicos.
+- Bloqueio de duplo envio durante salvamento. Falha de confirmação preserva
+  o texto, bloqueia repetição cega e orienta conferir a resposta reabrindo a tela.
+- Tela administrativa de avaliações acessível pelo botão “Avaliações” da
+  administração. Histórico individual também acessível no perfil do usuário.
+- Médias por critério, contagem, distribuição 1–5, classificação das notas,
+  participação e respostas recentes com identidade, versão e comentário.
+- Filtros explícitos por período (todos/7/30/90 dias), nota e versão exata.
+  Digitar a versão não dispara consultas a cada tecla.
+- Evolução individual com gráfico de revisões reais e histórico paginado.
+  Não apresenta agrupamento das respostas atuais como uma falsa série histórica
+  global. Ainda não há consolidação histórica global de todos os usuários.
+- “Não avaliado” substitui ausência de avaliação; não inclui nota zero nas médias.
+
+ARQUIVOS CRIADOS
+lib/features/admin/ratings/rating_labels.dart
+lib/features/admin/ratings/rating_dialog.dart
+lib/features/admin/ratings/rating_repository.dart
+lib/features/admin/ratings/admin_ratings_screen.dart
+lib/features/admin/ratings/rating_evolution.dart
+test/admin_ratings_test.dart
+docs/administracao_2/ETAPA_4_AVALIACOES.txt
+
+ARQUIVOS AJUSTADOS NESTA ETAPA
+lib/shared/widgets/cabecalho.dart: entrada voluntária no menu do perfil.
+lib/features/admin/admin_screen.dart: acesso às avaliações.
+lib/features/admin/admin_user_dialog.dart: histórico de avaliação individual.
+firestore.admin-experience.indexes.json: índices propostos de consultas e
+  agregações com filtros. Arquivo aditivo, não implantado.
+
+DADOS E SEGURANÇA
+- system_ratings/{uid} continua sendo a única resposta vigente por usuário.
+- system_ratings/{uid}/history mantém revisões anteriores, sem edição/exclusão.
+- Consultas administrativas protegidas pelo UID proprietário, controller de
+  acesso e regras Firestore. Alterar visualmente um botão não concede acesso.
+- Troca de conta invalida operações pendentes e impede mostrar o formulário
+  anterior. Serviços verificam a identidade antes e após leituras/transações.
+- As regras existentes da etapa 2 são reutilizadas; nenhuma regra nova foi
+  necessária nesta etapa. Não houve escrita no banco de produção.
+- Participação: denominador = documentos de usage_profiles, usuários identificados
+  pelo monitoramento, e não cadastro completo do Firebase Authentication.
+  O texto da interface informa esse universo. Denominador ausente/inconsistente
+  não gera percentual inventado. Com filtros, trata-se da participação no recorte.
+
+CONSULTAS E DESEMPENHO
+- Listas e histórico em páginas de 30; não baixa automaticamente todo o histórico.
+- Resumos usam agregações do servidor sobre avaliações vigentes, sem baixar
+  todas as respostas. São 14 agregações por aplicação explícita de filtro:
+  contagem, denominador, sete médias e até cinco contagens de distribuição.
+- Identidades consultadas apenas para os usuários da página carregada.
+- Não há polling, cronômetro de interface ou streams globais de avaliações.
+- Índices propostos devem ser revisados e implantados de modo aditivo antes
+  de liberar consultas combinadas em produção. Não substituir índices remotos.
+
+VALIDAÇÃO
+- Análise estática dos novos componentes, telas administrativas alteradas e
+  teste específico: sem apontamentos.
+- 37 testes Flutter aprovados (avaliações, modelos, serviços, painel, política,
+  monitoramento e host). Incluem validação dos sete critérios, atualização,
+  falha sem perda de texto, prevenção de duplicidade, troca de conta, filtros,
+  bloqueio a não administrador e largura estreita com os seis temas solicitados.
+- 21 testes de regras aprovados no emulador demo-gerenciador-admin, isolado.
+  Cobrem autoria, histórico imutável, isolamento e demais contratos anteriores.
+- Regressão final: 26 testes aprovados de avaliações e navegação do cabeçalho,
+  incluindo os sete testes específicos já presentes na suíte principal.
+  Os testes do cabeçalho cobrem larguras de 1024 a 1920 e escalas 1 e 1,25.
+- Evidências locais: .dart_tool/admin4_analyze_final.log, admin4_tests.log,
+  admin4_final_tests.log, admin4_rules_tests.log e admin4_build_final.log.
+- Compilação web release definitiva aprovada: Built build/web, 102,9 segundos.
+  Flag ADMIN_ACCESS_ENABLED=true apenas nesta compilação local de validação.
+- Emulador iniciado nesta etapa foi encerrado após os testes.
+
+LIMITES E PRÓXIMA ETAPA
+- Não foi realizado envio de avaliações reais, consulta de produção ou teste
+  nativo no Windows. O emulador não comprova disponibilidade dos índices remotos.
+- Não há novos pacotes, exclusão de usuários, faturamento ou serviços pagos
+  habilitados por esta etapa.
+- Preservadas as funcionalidades de projetos, horas, E-Desk, Excel e comentários.
+- A consulta administrativa atual é uma tela funcional; a composição final em
+  quatro abas do painel está reservada à etapa 6.
+- Próxima etapa proposta: feedbacks e sugestões, conforme a instrução original,
+  somente após revisão/autorização.

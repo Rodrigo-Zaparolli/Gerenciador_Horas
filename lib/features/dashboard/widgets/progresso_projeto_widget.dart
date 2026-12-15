@@ -1,4 +1,4 @@
-import 'package:gerenciador_horas/domain/models/work_duration.dart';
+import 'package:gerenciador_horas/domain/models/project_hours_summary.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/core/theme/app_palette.dart';
@@ -23,22 +23,6 @@ class ProgressoProjetoWidget extends StatelessWidget {
   static Color get green => AppPalette.success;
   static Color get muted => AppPalette.secondary;
 
-  double _executed(String target) => timeLogs
-      .where((log) => log.targetId == target)
-      .fold(0.0, (sum, log) => sum + WorkDuration.minutes(log) / 60);
-
-  double get _projectExecuted {
-    final targets = (activeProject.subTasks ?? [])
-        .map((task) => '${activeProject.id}_${task.subId}')
-        .toSet();
-    return timeLogs
-        .where((log) =>
-            targets.contains(log.targetId) ||
-            log.targetId == activeProject.id ||
-            log.projectId == activeProject.id)
-        .fold(0.0, (sum, log) => sum + WorkDuration.minutes(log) / 60);
-  }
-
   Widget _text(String value,
           {Color? color,
           double size = 11,
@@ -60,11 +44,7 @@ class ProgressoProjetoWidget extends StatelessWidget {
       Expanded(
           child: ClipRRect(
               borderRadius: BorderRadius.circular(5),
-              child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 6,
-                  color: cyan,
-                  backgroundColor: AppPalette.surface))),
+              child: AppVisuals.linearProgress(value: ratio, color: cyan))),
       const SizedBox(width: 5),
       SizedBox(
           width: 31,
@@ -105,7 +85,8 @@ class ProgressoProjetoWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     AppAppearance.watch(context);
     final planned = parseTimeToHours(activeProject.estimatedHours);
-    final actual = _projectExecuted;
+    final summary = ProjectHoursSummary.calculate(activeProject, timeLogs);
+    final actual = summary.totalMinutes / 60;
     final tasks = activeProject.subTasks ?? [];
     return Container(
         padding: AppVisuals.cardPadding,
@@ -113,7 +94,7 @@ class ProgressoProjetoWidget extends StatelessWidget {
         child: LayoutBuilder(builder: (context, constraints) {
           AppAppearance.watch(context);
           if (constraints.maxWidth >= 560) {
-            return _wideProject(planned, actual);
+            return _wideProject(planned, actual, summary);
           }
           return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -208,8 +189,9 @@ class ProgressoProjetoWidget extends StatelessWidget {
                                       final task = tasks[index];
                                       final estimate =
                                           parseTimeToHours(task.estimatedHours);
-                                      final done = _executed(
-                                          '${activeProject.id}_${task.subId}');
+                                      final done =
+                                          summary.minutesForTask(task.subId) /
+                                              60;
                                       final left = (estimate - done)
                                           .clamp(0.0, double.infinity);
                                       return Container(
@@ -251,7 +233,8 @@ class ProgressoProjetoWidget extends StatelessWidget {
 
   /// On wide cards the overview occupies a slim side rail, leaving the stages
   /// in view. The calculations and virtualized list are the existing ones.
-  Widget _wideProject(double planned, double actual) {
+  Widget _wideProject(
+      double planned, double actual, ProjectHoursSummary summary) {
     final tasks = activeProject.subTasks ?? [];
     final ratio = planned > 0 ? actual / planned : 0.0;
     final exceeded = actual > planned;
@@ -299,8 +282,7 @@ class ProgressoProjetoWidget extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final task = tasks[index];
                       final estimate = parseTimeToHours(task.estimatedHours);
-                      final done =
-                          _executed('${activeProject.id}_${task.subId}');
+                      final done = summary.minutesForTask(task.subId) / 60;
                       final left =
                           (estimate - done).clamp(0.0, double.infinity);
                       return Container(

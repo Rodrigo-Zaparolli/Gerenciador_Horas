@@ -89,6 +89,7 @@ def workbook(path, writable=False):
     try:
         app = win32com.client.DispatchEx('Excel.Application')
         app.Visible = False
+        app.ScreenUpdating = False  # Dedicated editor instance; no image capture here.
         app.AutomationSecurity = 3  # Never execute workbook macros.
         app.EnableEvents = False
         app.DisplayAlerts = False
@@ -379,11 +380,17 @@ def checklist_period_fields(sheet):
         for column, endpoint in [(32, 'start'), (33, 'end')]:
             cell = sheet.Cells(row, column)
             address = f'{"AF" if column == 32 else "AG"}{row}'
+            calculated = bool(cell.HasFormula)
+            source = sheet.source.Range(address) if calculated else None
+            editable_formula = calculated and not (
+                bool(source.HasArray) or bool(getattr(source, 'HasSpill', False)))
             fields.append({'sheet': sheet.Name, 'cell': address, 'kind': 'date',
                 'label': f'{label} — {"Início" if endpoint == "start" else "Fim"}',
                 'group': 'Datas das etapas', 'stagePeriod': label, 'endpoint': endpoint,
-                'value': value(cell, 'date'), 'readOnly': bool(cell.HasFormula),
-                'dateStorage': 'text' if isinstance(cell.Value2, str) else 'number'})
+                'value': value(cell, 'date'), 'readOnly': calculated and not editable_formula,
+                'dateStorage': 'text' if not calculated and isinstance(cell.Value2, str) else 'number',
+                'managedDateFormula': editable_formula,
+                'sourceFormula': str(source.Formula) if editable_formula else None})
     return fields
 
 
@@ -496,6 +503,17 @@ def status_preview(book, service_type, sheet_names=None, cached_sheet=None):
     return {'total': total, 'rows': [complete_stage(row) for row in rows], 'source': sheet.Name, 'taskProgress': progress}
 
 
+def password_field(field):
+    """Only mapped password inputs may contain literal formula-like prefixes."""
+    return field.get('kind') == 'text' and str(field.get('label', '')).strip().casefold().startswith('senha ')
+
+
+def write_password_text(cell, value):
+    # Excel's quote prefix forces literal text without changing NumberFormat.
+    # Protected worksheets can permit values while forbidding format changes.
+    cell.Value2 = "'" + value
+
+
 def validated_changes(current, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 500:
         raise ValueError('Informe de 1 a 500 alterações.')
@@ -553,8 +571,8 @@ def validated_changes(current, changes):
             except ValueError:
                 raise ValueError('Data inválida.') from None
         # Do not accept formulas as field input.
-        elif new.lstrip().startswith(('=', '+', '-', '@')):
-            raise ValueError('Este campo não aceita fórmulas. Para telefone, use apenas números e pontuação.')
+        elif not password_field(field) and new.lstrip().startswith(('=', '+', '-', '@')):
+            raise ValueError('Este campo não aceita fórmulas. Informe um valor de texto válido.')
         result.append((field, new))
     edited = {(field['sheet'], field['cell']): new for field, new in result}
     periods = {}
@@ -968,42 +986,55 @@ def edit(path, body):
             if operations and not writing:
                 raise ValueError('Linhas so podem ser alteradas ao salvar a planilha.')
             changes = validated_changes(before, normal) if normal else []
+            requested_periods = list(changes)
+            summary_driven = any(f.get('dateMode') == 'summary-adjusted' for f, _ in changes)
+            if summary_driven:
+                from local_edesk.stage_dates import resolve_timeline_periods
+                changes = resolve_timeline_periods(book, before, changes)
             expected_rows = row_plan(before,changes,operations) if operations else None
-            previous_calculation = app.Calculation if expected_rows is not None else None
-            if expected_rows is not None:
-                app.Calculation = -4135  # Batch row edits without recalculating after every cell.
-            for field, new in changes:
-                cell = book.Worksheets(field['sheet']).Range(field['cell'])
-                try:
-                    if cell.HasFormula:
-                        if field.get('managedPlanTextFormula') and field['kind'] == 'text' and str(cell.Formula) == field.get('sourceFormula'):
-                            from local_edesk.project_documents import plan_text_formula
-                            cell.Formula = plan_text_formula(str(cell.Formula), new)
+            batch_calculation = bool(changes) or expected_rows is not None
+            previous_calculation = app.Calculation if batch_calculation else None
+            if batch_calculation:
+                app.Calculation = -4135  # Recalculate once after applying the batch.
+            try:
+                for field, new in changes:
+                    cell = book.Worksheets(field['sheet']).Range(field['cell'])
+                    try:
+                        if cell.HasFormula:
+                            if field.get('managedPlanTextFormula') and field['kind'] == 'text' and str(cell.Formula) == field.get('sourceFormula'):
+                                from local_edesk.project_documents import plan_text_formula
+                                cell.Formula = plan_text_formula(str(cell.Formula), new)
+                                continue
+                            if not field.get('managedDateFormula') or field['kind'] != 'date' or str(cell.Formula) != field.get('sourceFormula'):
+                                raise ValueError('Uma célula de fórmula não pode ser editada.')
+                            cell.Formula = adjusted_formula(str(cell.Formula), new)
                             continue
-                        if not field.get('managedDateFormula') or field['kind'] != 'date' or str(cell.Formula) != field.get('sourceFormula'):
-                            raise ValueError('Uma célula de fórmula não pode ser editada.')
-                        cell.Formula = adjusted_formula(str(cell.Formula), new)
-                        continue
-                    cell.Value2 = stored_date(field, new) if field['kind'] == 'date' else stored_time(new) if field['kind'] == 'time' else new
-                finally:
-                    # Release the Range proxy before closing/uninitializing COM.
-                    cell = None
-            if expected_rows is not None:
-                apply_rows(book,before,expected_rows)
-            if body.get('documentKind') == 'timeline' and changes:
-                from local_edesk.project_documents import restore_summary_formulas
-                restore_summary_formulas(book)
-            app.CalculateFull()
-            if updating_implantation:
-                from local_edesk.implantation_update import apply as apply_implantation
-                implantation_layout = apply_implantation(book, before['entrySheet'])
+                        if password_field(field):
+                            write_password_text(cell, new)
+                            continue
+                        cell.Value2 = stored_date(field, new) if field['kind'] == 'date' else stored_time(new) if field['kind'] == 'time' else new
+                    finally:
+                        # Release the Range proxy before closing/uninitializing COM.
+                        cell = None
+                if expected_rows is not None:
+                    apply_rows(book,before,expected_rows)
+                if body.get('documentKind') == 'timeline' and changes:
+                    from local_edesk.project_documents import restore_summary_formulas
+                    restore_summary_formulas(book)
                 app.CalculateFull()
-            checked_periods = None
-            if any(field.get('dateMode') == 'summary-adjusted' for field, _ in changes):
-                checked_periods = status_preview(book, body.get('serviceType'), body.get('sheetNames'))
-                validate_summary_periods(checked_periods)
-            if expected_rows is not None:
-                app.Calculation = previous_calculation
+                if updating_implantation:
+                    from local_edesk.implantation_update import apply as apply_implantation
+                    implantation_layout = apply_implantation(book, before['entrySheet'])
+                    app.CalculateFull()
+                checked_periods = None
+                if summary_driven:
+                    from local_edesk.stage_dates import verify_requested_periods
+                    verify_requested_periods(book, requested_periods, value)
+                    checked_periods = status_preview(book, body.get('serviceType'), body.get('sheetNames'))
+                    validate_summary_periods(checked_periods)
+            finally:
+                if batch_calculation:
+                    app.Calculation = previous_calculation
             if previewing:
                 preview = checked_periods or status_preview(book, body.get('serviceType'), body.get('sheetNames'))
             else:
@@ -1017,9 +1048,11 @@ def edit(path, body):
             from local_edesk.consultoria_rows import preserve_assets_and_check
             preserve_assets_and_check(path,staged,body['worksheet'])
         else:
-            preserve_package(path, staged, changes, restore_timeline=body.get('documentKind') == 'timeline', implantation_layout=implantation_layout)
+            preserve_package(path, staged, changes, restore_timeline=body.get('documentKind') == 'timeline' or summary_driven, implantation_layout=implantation_layout)
         with workbook(staged) as (_, book):
-            checked = worksheet_snapshot(book, body) if body.get('worksheet') is not None else snapshot(book, body.get('serviceType'), body.get('sheetNames'))
+            checked = worksheet_snapshot(book, body) if body.get('worksheet') is not None else snapshot(book, body.get('serviceType'), body.get('sheetNames'), include_status=True)
+            if summary_driven:
+                verify_requested_periods(book, requested_periods, value)
             if implantation_layout:
                 from local_edesk.implantation_update import verify as verify_implantation
                 verify_implantation(book, implantation_layout)
@@ -1058,7 +1091,14 @@ def edit(path, body):
         staged = None
         from local_edesk.backup_policy import prune_workbook_backups
         cleanup_warning = prune_workbook_backups(path, latest_backup=backup)
-        return {**checked, 'revision': revision(path), 'filename': path.name,
+        saved_revision = revision(path)
+        verified = {**checked, 'revision': saved_revision, 'filename': path.name}
+        if body.get('worksheet') is None:
+            # Reuse only the status read from the reopened, verified saved file.
+            verified.update(statusPreviewRevision=saved_revision,
+                            statusPreviewSheets=body.get('sheetNames') or {})
+            remember_read(read_cache_key(path, body, saved_revision), verified)
+        return {**verified,
                 'saved': True, 'implantationUpdated': implantation_layout is not None, 'rowsApplied': {'added':len(expected_rows['added']),'deleted':len(expected_rows['deleted'])} if expected_rows is not None else None, 'backup': str(backup), 'backupCleanupWarning': cleanup_warning,
                 'savedAt': datetime.now().isoformat()}
     finally:

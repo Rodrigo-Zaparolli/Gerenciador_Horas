@@ -3,6 +3,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerenciador_horas/features/projects/widgets/project_actions_pilot.dart';
 
 void main() {
+  testWidgets('Desktop panel keeps primary menu beside two-column shortcuts', (tester) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var edited = false;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProjectActionsPilot(
+      hasFolder: true, hasExcel: true, onFolder: () {}, onExcel: () {},
+      onEditSpreadsheet: () {}, onEditWork: () => edited = true,
+      onChecklist: () {}, onComment: () {}, onEmail: () {}))));
+    await tester.tap(find.byTooltip('Ações do projeto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mais ações…'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Editar trabalho')).dx,
+        lessThan(tester.getTopLeft(find.text('Abrir pasta')).dx));
+    await tester.tap(find.text('Editar trabalho'));
+    await tester.pumpAndSettle();
+    expect(edited, isTrue);
+    expect(find.text('Ações do projeto'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Compact actions route every menu item to its own callback',
       (tester) async {
     tester.view.physicalSize = const Size(360, 700);
@@ -39,10 +61,10 @@ void main() {
       'Checklist': 'check',
       'Comentários': 'comment',
       'E-mails': 'email',
-      'Criar trabalho para ADV': 'adv',
-      'Solicitar NS de plugin': 'plugin-ns',
-      'Enviar fases ao E-Desk': 'phases',
-      'Abrir solicitação no Zendesk': 'zendesk',
+      'Trabalho para ADV': 'adv',
+      'NS de plugin': 'plugin-ns',
+      'Enviar fases': 'phases',
+      'Zendesk': 'zendesk',
     }.entries) {
       await tester.tap(find.byTooltip('Ações do projeto'));
       await tester.pumpAndSettle();
@@ -89,8 +111,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Editar planilha no sistema'), findsNothing);
     for (final label in ['Abrir pasta', 'Abrir planilha no Excel']) {
-      final tile = tester.widget<ListTile>(find.widgetWithText(ListTile, label));
-      expect(tile.enabled, false);
+      final tile = tester.widget<InkWell>(find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first);
       expect(tile.onTap, isNull);
     }
     expect(

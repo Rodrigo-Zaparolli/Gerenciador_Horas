@@ -6,6 +6,7 @@ import 'package:gerenciador_horas/data/services/project_file_service.dart';
 import 'package:gerenciador_horas/data/services/project_reference_save.dart';
 import 'package:gerenciador_horas/data/services/browser_local_files_service.dart';
 import '../widgets/project_reference_field.dart';
+import '../widgets/spreadsheet_link_status.dart';
 import 'package:gerenciador_horas/core/config/web_config.dart';
 import 'package:gerenciador_horas/features/projects/widgets/project_storage_files_dialog.dart';
 
@@ -2126,6 +2127,11 @@ class _ProjectFormDialogState extends State<ProjectFormDialog> {
                     ),
                   ),
                 ],
+              ),
+              SpreadsheetLinkStatusBar(
+                excelController: _excelLinkController,
+                folderController: _folderPathController,
+                projectId: () => _idController.text.trim(),
               ),
               const SizedBox(height: 18),
               Row(

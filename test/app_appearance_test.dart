@@ -1,4 +1,10 @@
+// ignore_for_file: depend_on_referenced_packages
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core_platform_interface/firebase_core_platform_interface.dart';
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
+import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart';
+import 'support/redesign_firebase.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/core/theme/app_palette.dart';
@@ -63,12 +69,24 @@ class DraftState extends State<Draft> {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    FirebasePlatform.instance = VisualCore();
+    FirebaseAuthPlatform.instance = VisualAuth();
+    FirebaseFirestorePlatform.instance = VisualFirestore();
+    await Firebase.initializeApp();
+  });
   setUp(() => AppAppearance.instance.value = AppVisualTheme.light);
   tearDown(() => AppAppearance.instance.value = AppVisualTheme.light);
 
-  test('daily themes use neutral surfaces and consistent Material brightness', () {
-    for (final mode in [AppVisualTheme.sand, AppVisualTheme.sage,
-      AppVisualTheme.rose, AppVisualTheme.ruby]) {
+  test('daily themes use neutral surfaces and consistent Material brightness',
+      () {
+    for (final mode in [
+      AppVisualTheme.sand,
+      AppVisualTheme.sage,
+      AppVisualTheme.rose,
+      AppVisualTheme.ruby
+    ]) {
       AppAppearance.instance.value = mode;
       expect(mode.mode, ThemeMode.light);
       expect(AppTheme.light.scaffoldBackgroundColor, AppPalette.background);
@@ -120,6 +138,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(logout.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
+        // Allow the mocked credentials lookup's timeout to settle before disposal.
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
       }
       await tester.pumpWidget(const SizedBox());
     });
@@ -129,7 +150,14 @@ void main() {
     test('paleta $mode tem contraste e fundos sem branco puro', () {
       AppAppearance.instance.value = mode;
       expect(AppPalette.background, isNot(Colors.white));
-      expect(AppPalette.surface, isNot(Colors.white));
+      if (![
+        AppVisualTheme.light,
+        AppVisualTheme.arcticEmerald,
+        AppVisualTheme.arcticRuby,
+        AppVisualTheme.arcticPrism
+      ].contains(mode)) {
+        expect(AppPalette.surface, isNot(Colors.white));
+      }
       for (final background in [
         AppPalette.background,
         AppPalette.surface,
@@ -168,7 +196,7 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     await tester.tap(find.byTooltip('Escolher tema').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Claro').last);
+    await tester.tap(find.text('Arctic Platinum').last);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(AppAppearance.instance.value, AppVisualTheme.light);

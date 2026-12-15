@@ -11,6 +11,7 @@ from local_edesk.excel_editor import allowed, validated_changes, preserve_packag
 from local_edesk import local_files
 
 os.environ['EDESK_LOCAL_MODE'] = 'true'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 
 
 class ExcelEditorTests(unittest.TestCase):
@@ -32,6 +33,46 @@ class ExcelEditorTests(unittest.TestCase):
         result=worksheet_catalog(SimpleNamespace(Worksheets=Sheets()))
         self.assertEqual(result['sheetNames'],['Entrada do cliente','Professional real','Notas'])
         self.assertEqual(result['sheetCandidates'],{'entry':['Entrada do cliente'],'checklist':['Professional real']})
+
+    def test_professional_checklist_allows_single_cell_date_formulas(self):
+        from local_edesk.excel_editor import checklist_period_fields
+        from local_edesk.stage_dates import adjusted_formula, original_formula
+
+        headers = ['Trabalho', 'Realizado', 'Inicio', 'Fim', 'Peso']
+        formulas = {
+            'AF6': SimpleNamespace(Formula='=DATE(2026,8,4)', HasArray=False),
+            'AG7': SimpleNamespace(HasArray=True),
+            'AG8': SimpleNamespace(HasArray=False, HasSpill=True),
+        }
+
+        def cell(row, column):
+            if row == 5:
+                return SimpleNamespace(Value2=headers[column - 30])
+            if column == 30:
+                return SimpleNamespace(Value2=f'Etapa {row}')
+            address = f'{"AF" if column == 32 else "AG"}{row}'
+            return SimpleNamespace(Value2=46238, HasFormula=address in formulas)
+
+        sheet = SimpleNamespace(
+            Name='Professional Checklist-Processo',
+            Cells=cell,
+            Range=lambda _: SimpleNamespace(Value2='Status Projeto'),
+            source=SimpleNamespace(Range=formulas.__getitem__),
+        )
+        fields = checklist_period_fields(sheet)
+        by_cell = {field['cell']: field for field in fields}
+        start = by_cell['AF6']
+        self.assertFalse(start['readOnly'])
+        self.assertTrue(start['managedDateFormula'])
+        self.assertFalse(by_cell['AG6']['readOnly'])
+        self.assertTrue(by_cell['AG7']['readOnly'])
+        self.assertTrue(by_cell['AG8']['readOnly'])
+        changes = validated_changes({'fields': fields, 'tasks': []}, [{
+            'sheet': sheet.Name, 'cell': 'AF6', 'before': start['value'], 'value': '2026-08-01',
+        }])
+        field, date = changes[0]
+        override = adjusted_formula(field['sourceFormula'], date)
+        self.assertEqual(original_formula(override), formulas['AF6'].Formula)
 
     def test_stage_date_range_requires_both_dates_and_rejects_end_before_start(self):
         fields=[{'sheet':'Maker','cell':cell,'kind':'date','stagePeriod':'Implantacao','endpoint':endpoint,'value':value}
@@ -268,6 +309,23 @@ class ExcelEditorTests(unittest.TestCase):
         for text in ['=SUM(A1:A2)', ' @lookup', '+1', '-1', 'x' * 10001]:
             with self.assertRaises(ValueError):
                 validated_changes(self.current, [self.change(value=text)])
+
+    def test_password_special_characters_are_literal_text(self):
+        self.field['label'] = 'Senha do Configurador de Dimensões'
+        for text in ['@Example123', '+Example123', '-Example123', '=Example123']:
+            self.assertEqual(validated_changes(self.current, [self.change(value=text)])[0][1], text)
+        self.field['readOnly'] = True
+        with self.assertRaises(ValueError):
+            validated_changes(self.current, [self.change(value='@Example123')])
+
+    def test_password_write_does_not_change_protected_cell_format(self):
+        from local_edesk.excel_editor import write_password_text
+        class Cell:
+            __slots__ = ('Value2',)
+        cell = Cell()
+        for value in ['@Example123', '=1+1', '+Example', '-Example', '']:
+            write_password_text(cell, value)
+            self.assertEqual(cell.Value2, "'" + value)
 
     def test_calculated_field_cannot_be_written(self):
         self.field['readOnly'] = True

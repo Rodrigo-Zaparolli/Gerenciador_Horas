@@ -73,7 +73,6 @@ void main() {
     for (final mode in [
       AppVisualTheme.light,
       AppVisualTheme.dark,
-      AppVisualTheme.intermediate,
       AppVisualTheme.black,
       AppVisualTheme.petroleum,
       AppVisualTheme.ocean

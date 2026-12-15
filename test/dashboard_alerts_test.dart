@@ -9,18 +9,21 @@ import 'dashboard_cards_test.dart' as fixture;
 
 void main() {
   final today = DateTime(2026, 10, 10, 23, 59);
-  test('prazos usam a regra existente: atrasos, hoje e próximos cinco dias',
-      () {
+  test('prazos usam a regra existente: atrasos, hoje e próximos sete dias', () {
     final tasks = [
       fixture.task('late', '01:00')..planEnd = DateTime(2026, 10, 8),
       fixture.task('today', '01:00')..planEnd = DateTime(2026, 10, 10),
       fixture.task('five', '01:00')..planEnd = DateTime(2026, 10, 15),
       fixture.task('six', '01:00')..planEnd = DateTime(2026, 10, 16),
+      fixture.task('seven', '01:00')..planEnd = DateTime(2026, 10, 17),
+      fixture.task('eight', '01:00')..planEnd = DateTime(2026, 10, 18),
+      fixture.task('no-end', '01:00'),
       fixture.task('done', '01:00')..status = 'TRAB_FIM',
     ];
     final alerts = DeadlineAlert.collect([fixture.project(tasks)], today);
-    expect(alerts.map((row) => row.id2), ['late', 'today', 'five']);
-    expect(alerts.map((row) => row.differenceDays), [-2, 0, 5]);
+    expect(alerts.map((row) => row.id2),
+        ['late', 'today', 'five', 'six', 'seven']);
+    expect(alerts.map((row) => row.differenceDays), [-2, 0, 5, 6, 7]);
     final done = fixture.project([])..status = 'TRAB_FIM';
     expect(DeadlineAlert.collect([done], today), isEmpty);
   });
@@ -41,7 +44,8 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         AppAppearance.instance.value = theme;
         addTearDown(() => AppAppearance.instance.value = AppVisualTheme.light);
-        final project = fixture.project([fixture.task('2', '08:00')]);
+        final project =
+            fixture.project([fixture.task('2', '08:00')..planEnd = today]);
         final deadlines = DeadlineAlert.collect([project], today);
         final updates = [
           PendingProjectUpdate(
@@ -77,7 +81,7 @@ void main() {
         await tester.ensureVisible(find.text('Ver na central'));
         await tester.tap(find.text('Ver na central'));
         await tester.pumpAndSettle();
-        expect(result, 'alerts');
+        expect(result, 'work:100:2');
         expect(tester.takeException(), isNull);
       });
     }

@@ -1,0 +1,51 @@
+CENTRAL ADMINISTRATIVA 3.0 — IMPLEMENTAÇÃO LOCAL
+Data: 02/12/2026
+Branch: evolucao-2.0
+
+ENTREGA
+- Entrada existente pelo perfil; cabeçalho horizontal reutilizado.
+- Quatro abas: visão geral, usuários e atividades, avaliações, feedbacks.
+- Indicadores e gráficos derivados de dados persistidos, sem números fictícios.
+- Permissões e painel lateral existentes preservados; nenhuma exclusão de usuário.
+- Pesquisa, ordenação, paginação e exportação dos usuários carregados.
+- Avaliações: critérios, distribuição, radar, comentários, filtros, CSV e histórico individual.
+- Feedback: lista e Kanban, categorias, oito estados existentes, prioridades,
+  histórico, respostas ao autor, notas privadas e vínculos relacionados.
+- Canal do usuário no perfil: Sugestões e melhorias. Notificações no painel.
+- Exportação CSV neutraliza fórmulas e preserva aspas, acentos e quebras de linha.
+
+INTEGRIDADE
+- A interface administrativa permanece exclusiva da conta proprietária.
+- Transações, revisões, histórico e regras existentes continuam sendo a fronteira de autorização.
+- O autor consulta somente seus próprios feedbacks e respostas; notas privadas
+  não são consultadas pelo canal do usuário.
+- Falha de leitura de notas impede a gravação que poderia sobrescrevê-las.
+- Envio não confirmado não é repetido automaticamente.
+- Mudanças de conta invalidam os painéis e formulários em andamento.
+- Nenhuma operação real no E-Desk ou gravação de dados reais foi executada nesta etapa.
+- Nenhum commit, push ou publicação foi realizado.
+
+LIMITES DOS DADOS
+- Usuários identificados vêm de usage_profiles, não de uma consulta ao Firebase Auth Admin.
+- O histórico de utilização começa na implantação do monitoramento. Não indica presença online.
+- Utilização diária usa UTC. Avaliações contam a resposta atual de cada usuário.
+- Leituras de utilização são limitadas: até 100 usuários, 100 eventos por usuário
+  e até 90 dias. Páginas adicionais ou falhas são sinalizadas como dados parciais.
+- Tempo de utilização e ações não equivalem a horas faturadas, tarefas concluídas
+  ou projetos únicos. Não foram inventados dados de negócio ausentes na telemetria.
+- Comparações com períodos anteriores não são fabricadas.
+- CSV exporta o recorte efetivamente carregado, sem histórico privado de notas.
+- Sem polling administrativo automático. Leituras ocorrem ao abrir/atualizar o painel.
+
+VALIDAÇÃO
+- 42 testes locais aprovados: permissões, formulários, avaliações, telemetria,
+  privacidade, falha de leitura de notas, exportação e navegação administrativa.
+- Conferência de layout: seis temas em cinco resoluções, de 1366x768 a 3440x1440.
+- Análise: zero erros e zero warnings; sugestões informativas de estilo permanecem.
+- Logs de análise, testes e build: .dart_tool/admin_v3_*.
+
+ANTES DE PUBLICAR
+- Conferir e publicar conjuntamente as regras administrativas e índices necessários
+  já preparados nas etapas anteriores. Esta etapa não publicou esses arquivos.
+- Build administrativo usa ADMIN_ACCESS_ENABLED=true; não distribuir chaves administrativas.
+- Validar os fluxos no ambiente real após autorização de publicação.

@@ -1,4 +1,6 @@
 import '../../core/theme/app_visuals.dart';
+import '../../core/theme/arctic_ruby_colors.dart';
+import '../../core/theme/prism_signature.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_appearance.dart';
 import '../../core/theme/app_palette.dart';
@@ -86,25 +88,32 @@ class HeaderNavigationTab extends StatelessWidget {
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOut,
               padding: EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
+                horizontal: 8,
+                vertical: 2,
               ),
               decoration: selecionado
                   ? AppVisuals.panel(radius: 10, prominent: true).copyWith(
-                      gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [
-                          0,
-                          .65,
-                          1
-                        ],
-                          colors: [
-                          AppPalette.accent.withValues(alpha: .06),
-                          AppPalette.accent.withValues(alpha: .22),
-                          AppPalette.accent
-                              .withValues(alpha: AppPalette.dark ? .72 : .32),
-                        ]))
+                      gradient: AppPalette.prism != null
+                          ? LinearGradient(colors: [
+                              AppPalette.prism!.buttonPrimary,
+                              AppPalette.prism!.buttonPrimary
+                            ])
+                          : AppPalette.isArcticRuby
+                              ? ArcticRubyColors.gradient
+                              : LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: const [
+                                      0,
+                                      .65,
+                                      1
+                                    ],
+                                  colors: [
+                                      AppPalette.accent.withValues(alpha: .06),
+                                      AppPalette.accent.withValues(alpha: .22),
+                                      AppPalette.accent.withValues(
+                                          alpha: AppPalette.dark ? .72 : .32),
+                                    ]))
                   : BoxDecoration(borderRadius: BorderRadius.circular(10)),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -112,34 +121,42 @@ class HeaderNavigationTab extends StatelessWidget {
                 children: [
                   Icon(
                     item.icon,
-                    size: 22,
+                    size: 20,
                     color: selecionado
-                        ? CoresApp.primaria
+                        ? (AppPalette.isArcticRuby || AppPalette.prism != null
+                            ? Colors.white
+                            : CoresApp.primaria)
                         : CoresApp.textoSecundario,
                   ),
                   ...[
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       item.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selecionado
-                            ? CoresApp.textoPrincipal
+                            ? (AppPalette.isArcticRuby ||
+                                    AppPalette.prism != null
+                                ? Colors.white
+                                : CoresApp.textoPrincipal)
                             : CoresApp.textoSecundario,
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight:
                             selecionado ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     height: 2,
                     width: selecionado ? 20 : 0,
                     decoration: BoxDecoration(
                       color: CoresApp.primaria,
+                      gradient: AppPalette.prism != null
+                          ? PrismSignature.gradient
+                          : null,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),

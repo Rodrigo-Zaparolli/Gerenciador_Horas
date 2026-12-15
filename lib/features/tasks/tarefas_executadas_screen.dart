@@ -8,9 +8,13 @@ import 'task_overview_header.dart';
 import 'task_workspace_panel.dart';
 import 'task_period_summary.dart';
 import 'task_logs_table.dart';
+import 'pending_hours_banner.dart';
 import '../../data/services/firebase_service.dart';
 import '../../domain/models/hours_overlap.dart';
 import 'hours_send_selection.dart';
+import '../../data/services/hours_delivery_state.dart';
+import '../../data/services/hours_delivery_account.dart';
+import '../../data/services/edesk_integration.dart' show EdeskIntegrationApi;
 import '../assistant/beta_access.dart';
 import 'task_history_month.dart';
 import 'dart:async';
@@ -214,6 +218,73 @@ class TarefasScreenState extends State<TarefasScreen> {
   void _onStoreChanged() {
     if (mounted && context.mounted) {
       setState(() {});
+    }
+  }
+
+  Future<void> _recoverDeliveryReceipts() async {
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) return;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final range = await showDateRangePicker(context: context,
+      firstDate: DateTime(2020), lastDate: today,
+      initialDateRange: DateTimeRange(start: today.subtract(const Duration(days: 7)), end: today),
+      helpText: 'Conferir horas sem comprovante');
+    if (range == null || !mounted || FirebaseAuth.instance.currentUser?.uid != owner) return;
+    // Load the selected history period using the existing subscription service.
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:
+        Text('Consultando os apontamentos e comprovantes da conta...')));
+      await HoursDeliveryAccount.refresh(owner);
+      final candidates = await widget.timeLogStore.readDeliveryPeriod(range.start, range.end);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != owner) return;
+      final recovered = HoursDeliveryState.recoverMissing(owner, candidates);
+      // Read the integration's existing ledger; this endpoint never sends hours.
+      final works = <Map<String, dynamic>>[];
+      for (final log in candidates.where((log) => log.isRegistered)) {
+        final reference = _extrairReferenciaEdesk(log);
+        if (reference['solicitacao'] == null || reference['idTrabalho'] == null) continue;
+        works.add({'solicitacao': reference['solicitacao'], 'idTrabalho': reference['idTrabalho'],
+          'horas': [{'data': log.dateFormatted, 'inicio': log.startTime, 'fim': log.endTime,
+            'tipo': _normalizarTipoEdesk(log.typeHs), 'duracaoMinutos': log.durationMinutes,
+            'tarefa': log.taskName ?? '', 'projeto': log.projectName ?? ''}]});
+      }
+      var ledgerAvailable = works.isEmpty;
+      if (works.isNotEmpty) {
+        try {
+          final request = <String, dynamic>{'trabalhos': works};
+          final review = await EdeskIntegrationApi.call('/api/edesk/review', body: {'request': request});
+          if (!mounted || FirebaseAuth.instance.currentUser?.uid != owner) return;
+          final items = review['items'] as List?;
+          if (items != null && items.length == works.length) {
+            HoursDeliveryState.record(owner, request, confirmed: false,
+              preserveConfirmed: true, receipts: items.map((item) => {
+                // No ledger entry does not prove absence from E-Desk.
+                'state': item is Map && item['state'] == 'confirmed' ? 'confirmed' : 'uncertain'
+              }).toList());
+            ledgerAvailable = true;
+          }
+        } catch (_) {/* Missing proof remains visible and never permits a retry. */}
+      }
+      await HoursDeliveryState.saveAccount(owner);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != owner) return;
+      setState(() {
+        _filterOwner = owner;
+        _filter = 'Per\u00edodo';
+        _startDate = range.start;
+        _endDate = range.end;
+        _search = '';
+        _searchController.clear();
+        _hasProjectFilter = false;
+        _projectFilterId = null;
+        _hoursFilter = TaskHoursFilter.all;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        '$recovered apontamentos sem comprovante foram separados para conferencia. '
+        '${ledgerAvailable ? '' : 'Integracao indisponivel para consultar o historico. '}'
+        'Nenhuma hora foi enviada. Os itens sem confirmacao continuam visiveis.')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(
+        'Nao foi possivel concluir a conferencia. As pendencias locais foram preservadas.')));
     }
   }
 
@@ -725,6 +796,24 @@ class TarefasScreenState extends State<TarefasScreen> {
     if (sendOwner == null) return null;
     setState(() => _enviandoEdesk = true);
     try {
+      await HoursDeliveryAccount.refresh(sendOwner);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != sendOwner) return null;
+      final previousPending = HoursDeliveryState.previousPending(sendOwner, DateTime.now());
+      if (previousPending.isNotEmpty) {
+        final proceed = await showDialog<bool>(context: context,
+            builder: (dialogContext) => AlertDialog(
+                title: const Text('Horas anteriores pendentes de envio'),
+                content: SizedBox(width: 560, child: SingleChildScrollView(
+                    child: Text('Há apontamentos de dias anteriores sem confirmação. '
+                        'Confira no E-Desk antes de reenviá-los.\n\n${previousPending.join('\n\n')}'))),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Voltar e conferir')),
+                  TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Continuar envio atual')),
+                ]));
+        if (proceed != true || !mounted || FirebaseAuth.instance.currentUser?.uid != sendOwner) {
+          return null;
+        }
+      }
       if (!reviewed) {
         final selection = await selectHoursForSend(context, logs,
             save: widget.timeLogStore.updateFirebaseLog,
@@ -2226,7 +2315,27 @@ class TarefasScreenState extends State<TarefasScreen> {
                     SizedBox(width: constraints.maxWidth >= 1400 ? 320 : 225, child: _historyPanel(base, day)),
                     const SizedBox(width: 12)
                   ],
-                  Expanded(child: _workspace(contextLogs, visible, summary)),
+                  Expanded(child: Column(children: [
+                    PendingHoursBanner(uid: FirebaseAuth.instance.currentUser?.uid,
+                      onRecover: _recoverDeliveryReceipts, onDay: (date) => setState(() {
+                      _diaSelecionado = date;
+                      _nivelHistoricoSelecionado = 'dia';
+                      _anoHistoricoSelecionado = date.year;
+                      _mesHistoricoSelecionado = date.month;
+                      _semanaHistoricoSelecionada = _weekStart(date);
+                      _filter = 'Todas';
+                      _startDate = null;
+                      _endDate = null;
+                      _hasProjectFilter = false;
+                      _projectFilterId = null;
+                      _projectRequests = {};
+                      _projectFilterLabel = null;
+                      _search = '';
+                      _searchController.clear();
+                      _hoursFilter = TaskHoursFilter.all;
+                    })),
+                    Expanded(child: _workspace(contextLogs, visible, summary)),
+                  ])),
                 ])),
                 if (constraints.maxWidth >= 1400 && constraints.maxHeight >= 800) ...[
                   const SizedBox(height: 12),

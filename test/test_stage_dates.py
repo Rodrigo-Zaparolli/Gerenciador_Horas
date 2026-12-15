@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
@@ -20,6 +22,45 @@ class StageDateTests(unittest.TestCase):
         self.assertEqual(original_formula(second), source)
         self.assertEqual(second.count('IF(TRUE'), 1)
         with self.assertRaises(ValueError): adjusted_formula(source, '2026-02-30')
+
+    def test_summary_end_changes_previous_days_and_never_overwrites_dates(self):
+        from local_edesk.stage_dates import resolve_timeline_periods, verify_requested_periods
+        from local_edesk.timeline_dates import BASE
+        serial = (datetime(2026, 12, 7) - BASE).days
+        cells = {
+            'C36': SimpleNamespace(Value2=serial, HasFormula=True),
+            'C37': SimpleNamespace(Value2=serial+10, HasFormula=True),
+            'H36': SimpleNamespace(Value2=10, HasFormula=False),
+            'F36': SimpleNamespace(Value2='Post'), 'F37': SimpleNamespace(Value2='Post'),
+            'I7': SimpleNamespace(Value2=serial+10, HasFormula=True)}
+        sheet = SimpleNamespace(Range=lambda key: cells[key])
+        def calculate():
+            cells['C37'].Value2 = serial + cells['H36'].Value2
+            cells['I7'].Value2 = cells['C37'].Value2
+        book = SimpleNamespace(Worksheets=lambda name: sheet,
+                               Application=SimpleNamespace(CalculateFull=calculate))
+        summary = dict(sheet='Timeline', cell='I7', kind='date', value='2026-12-17',
+                       dateMode='summary-adjusted', stagePeriod='Post', endpoint='end',
+                       sourceFormula='=IF(TRUE,DATE(2026,12,17),(MAXIFS(DetalhesProjeto[Data],DetalhesProjeto[Etapa],F7)))')
+        fields = [summary,
+            dict(sheet='Timeline',cell='C36',kind='date',value='2026-12-07',timeline=True),
+            dict(sheet='Timeline',cell='C37',kind='date',value='2026-12-17',timeline=True,
+                 timelineDateEditable=True,dateDriver=dict(sheet='Timeline',cell='H36',previousDate='C36')),
+            dict(sheet='Timeline',cell='H36',kind='number',value=10,readOnly=False,timelineDays=True)]
+        with patch('local_edesk.project_documents.restore_summary_formulas') as restore:
+            changes = resolve_timeline_periods(book,dict(fields=fields),[(summary,'2026-12-31')])
+        restore.assert_called_once_with(book)
+        self.assertEqual([(f['cell'],new) for f,new in changes],[('H36',24)])
+        self.assertEqual(cells['H36'].Value2,24)
+        self.assertTrue(cells['C37'].HasFormula)
+        self.assertTrue(cells['I7'].HasFormula)
+        verify_requested_periods(book,[(summary,'2026-12-31')],value)
+        cells['I7'].Value2 = serial+10
+        with self.assertRaises(ValueError):
+            verify_requested_periods(book,[(summary,'2026-12-31')],value)
+        summary['sourceFormula']='=1+1'
+        with self.assertRaises(ValueError):
+            resolve_timeline_periods(book,dict(fields=fields),[(summary,'2026-12-31')])
 
     def book(self):
         labels = ['Contato Inicial', 'Escopo', 'Desenvolvimento', 'Implantação', 'Pós-Implantação']

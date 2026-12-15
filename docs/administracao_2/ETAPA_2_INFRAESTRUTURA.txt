@@ -1,0 +1,96 @@
+CENTRAL ADMINISTRATIVA 2.0 - ETAPA 2
+Data: 02/12/2026. Branch de trabalho: evolucao-2.0.
+
+ESCOPO
+Infraestrutura local, ainda sem interface nova, sem coleta automatica e sem deploy.
+Os contratos novos nao sao chamados pelos fluxos de projetos, horas ou E-Desk.
+Nenhum registro de producao foi criado, alterado ou excluido nesta etapa.
+
+ARQUIVOS
+lib/features/admin/models/admin_experience.dart
+  Contratos tipados: avaliacao, feedback, sessao, notificacao e pagina.
+lib/features/admin/services/experience_store.dart
+  Identidade, paginacao limitada, notificacoes e confirmacao de leitura.
+lib/features/admin/services/rating_session_service.dart
+  Avaliacao vigente e historico atomico; persistencia de sessoes e heartbeat.
+lib/features/admin/services/feedback_service.dart
+  Envio, consulta, resposta, classificacao, vinculos e historico administrativo.
+firestore.rules
+  Regras adicionais, preservando os caminhos e permissoes anteriores.
+firestore.admin-experience.indexes.json
+  Proposta ADITIVA de dois indices para filtros de feedback.
+test/admin_experience_models_test.dart
+test/admin_experience_service_test.dart
+test/test_admin_experience_rules.py
+
+CONTRATOS FIRESTORE
+system_ratings/{uid}
+  Uma avaliacao vigente por usuario. Sete notas inteiras entre 1 e 5.
+  revision, historyId e updatedAt controlam concorrencia e vinculam historico.
+system_ratings/{uid}/history/{id}
+  Snapshot completo de cada avaliacao; criacao atomica, nunca regravado.
+system_feedbacks/{id}
+  Texto original e autor preservados. Status, categoria, prioridade e versao
+  implementada sao controles exclusivos do administrador.
+system_feedbacks/{id}/history/{id}
+  Historico administrativo imutavel, sem permissao de leitura pelo consultor.
+system_feedbacks/{id}/private/management
+  Notas internas e IDs de feedbacks relacionados; somente administrador.
+system_feedbacks/{id}/private_history/{id}
+  Historico de alteracoes internas; somente administrador.
+system_feedbacks/{id}/messages/{id}
+  Respostas administrativas imutaveis, visiveis ao autor do feedback.
+usage_profiles/{uid}/sessions/{id}
+  startedAt e lastAt do servidor, activeSeconds, revision, closed, version.
+  Identidade e inicio imutaveis. Incremento maximo de 120 segundos por escrita,
+  limitado tambem ao tempo transcorrido no servidor. Sessao encerrada nao reabre.
+experience_notifications/{uid}/items/{id}
+  Notificacoes privadas. Consultor pode marcar leitura, nao editar seu conteudo.
+  Avisos de submissao ao administrador exigem referencia atomica valida.
+
+SEGURANCA
+Administracao exclusiva do UID proprietario ja definido no sistema.
+Nao existe nova concessao de administrador, exclusao de contas ou chave Admin.
+Regras, e nao apenas os controles Dart, impedem alteracoes entre usuarios.
+Sessao e eventos do cliente sao TELEMETRIA, nao prova inviolavel de auditoria.
+Nao sao armazenados tokens, senhas, prints, clipboard ou textos de clientes.
+Limites de texto e paginas limitadas evitam documentos e consultas desmedidas.
+Controles de identidade rejeitam retorno ou gravacao se a conta tiver mudado.
+Reenvio identico de feedback/resposta reutiliza o ID; nao cria segundo item.
+
+INDICES E PUBLICACAO FUTURA
+Dois indices compostos: system_feedbacks(uid ASC, createdAt DESC) e
+system_feedbacks(status ASC, createdAt DESC).
+O arquivo separado nao esta ligado a uma publicacao automatica. Antes do deploy,
+consultar indices existentes e incorporar SOMENTE essas definicoes, preservando
+todos os demais. Nao substituir configuracoes de producao por este arquivo.
+Regras e indices ainda precisam ser publicados com autorizacao especifica.
+Nenhuma dependencia foi adicionada. Cloud Run e faturamento nao foram ativados.
+
+RETENCAO PROPOSTA - SEM EXCLUSAO AUTOMATICA NESTA ETAPA
+Proposta para revisao: manter eventos detalhados e sessoes por 90 dias;
+preservar resumos diarios anonimizados ou minimizados para comparacao anual;
+manter avaliacao vigente enquanto a conta existir e rever historico em 12 meses;
+rever feedbacks encerrados apos 12 meses, preservando apenas o necessario.
+TTL, expurgo e migracao NAO estao ativos. Dependem de aprovacao da politica e
+avaliacao de custos. Nao apagar historico existente nem gerar dados retroativos.
+
+LIMITACOES E PROXIMA ETAPA
+Heartbeat e medicao de foco/inatividade ainda nao estao conectados ao app.
+Nao ha consolidacao diaria, deduplicacao de tempo entre abas ou painel novo.
+Essa e a Etapa 3; nao utilizar activeSeconds isoladamente para soma global.
+Nao ha anexos de feedback; o Storage atual e especifico de arquivos de projetos.
+Nao ampliar suas permissoes nem reutilizar esses caminhos sem revisao dedicada.
+Cadastro completo do Authentication nao e inferido de usage_profiles.
+Contas antigas permanecem funcionando sem novos documentos obrigatorios.
+Interface, filtros adicionais e acesso de usuarios a avaliacoes/feedbacks serao
+implementados nas etapas seguintes. Nada deve ser anunciado como recurso pronto
+para uso pelo consultor ate sua integracao e validacao.
+
+VALIDACOES
+20 testes Flutter: contratos, identidade e painel/permissoes existentes.
+19 testes de regras: emulador localhost:8180, projeto demo-gerenciador-admin.
+Os testes incluem isolamento entre contas, historico obrigatorio, revisao
+concorrente, notas privadas, respostas imutaveis e notificacoes forjadas.
+Logs de execucao ficam em .dart_tool/admin2_*; resultados finais constam na
+entrega da etapa. Compilacao Web e analise estatica sao validacoes locais.

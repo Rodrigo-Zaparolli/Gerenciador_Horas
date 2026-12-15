@@ -187,6 +187,20 @@ preservados. Em falha parcial, informa o progresso e permite repetir com os mesm
 IDs. Recarregue o aplicativo após a conclusão. Para restaurar um arquivo com histórico
 E-Desk, a integração precisa estar ativa e sem envio em andamento.
 
+## Verificações antes de publicar
+
+```powershell
+scripts\run_tests.ps1                  # Container, Python, Dart (analyze + testes)
+scripts\run_tests.ps1 -Only Container  # só o Dockerfile x .dockerignore (rápido)
+scripts\pre_publish.ps1                # testes + build de release + verificação (nunca publica)
+```
+
+O `flutter test` roda sem a flag `ADMIN_ACCESS_ENABLED`; só os testes do painel admin
+(`admin_central_v3`, `admin_panel_widget`, `admin_ratings`) a exigem, e o script já cuida disso.
+O `pre_publish.ps1` usa o build oficial quando `web\downloads` tem os 3 pacotes da integração
+atual e o `integration-release.json` é válido (`version` numérico); caso contrário, só compila
+em `build\web-check` e avisa o que faltou. O deploy continua manual (veja acima).
+
 ## Testes
 
 ```bash

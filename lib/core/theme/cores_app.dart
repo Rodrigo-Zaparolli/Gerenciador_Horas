@@ -52,7 +52,7 @@ class CoresApp {
   static Color get sucesso => AppPalette.success; // Verde esmeralda moderno
   static Color get erro => AppPalette.danger; // Vermelho vivo refinado
   static Color get aviso => AppPalette.warning; // Âmbar elegante
-  static Color get informacao => AppPalette.primary; // Azul informativo
+  static Color get informacao => AppPalette.information; // Azul informativo
 
   // =============================================================
   // DESTAQUES
@@ -113,7 +113,25 @@ class CoresDashboard {
   static Color get statusInicial => AppPalette.warning;
   static Color get statusTrabalhando => AppPalette.success;
   static Color get statusAndamento => AppPalette.primary;
-  static Color get statusFinalizado => AppPalette.primary;
+  // Concluido precisa se distinguir de "trabalhando" (verde): nos temas Prism usa o azul legivel da paleta.
+  static Color get statusFinalizado => _legivelNaLinha(
+      AppPalette.prism != null ? AppPalette.information : AppPalette.primary);
+
+  static double _contraste(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    return ((x > y ? x : y) + .05) / ((x > y ? y : x) + .05);
+  }
+
+  /// Garante contraste minimo de 4:1 sobre a linha de etapa, aproximando a cor
+  /// do texto do tema so o necessario (cores que ja passam nao mudam).
+  static Color _legivelNaLinha(Color cor) {
+    final fundo = Color.alphaBlend(tabelaLinhaEtapa, AppPalette.surface);
+    var atual = cor;
+    for (var passo = 1; passo <= 10 && _contraste(atual, fundo) < 4.0; passo++) {
+      atual = Color.lerp(cor, AppPalette.text, passo / 10)!;
+    }
+    return atual;
+  }
 
   // =============================================================
   // TABELA DE PROJETOS
@@ -121,8 +139,7 @@ class CoresDashboard {
 
   static Color get tabelaFundo => AppPalette.surface;
   static Color get tabelaCabecalho => AppPalette.header;
-  static Color get tabelaLinhaSelecionada =>
-      AppPalette.primary.withValues(alpha: 0.12);
+  static Color get tabelaLinhaSelecionada => AppPalette.selected;
   static Color get tabelaLinhaExpandida =>
       AppPalette.primary.withValues(alpha: 0.045);
   static Color get tabelaLinhaEtapa => AppPalette.subtle;

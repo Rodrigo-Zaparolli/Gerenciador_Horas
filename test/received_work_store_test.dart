@@ -123,6 +123,16 @@ void main() {
           steps: [
             {'id': id, 'name': 'Etapa $id', 'hours': '08:00'}
           ]);
+  test('deleted imported project can be recreated despite historical receipts', () async {
+    final db = ImportDatabase();
+    final store = ReceivedWorkStore(database: db, auth: ImportAuth());
+    expect(await store.import(incoming('3'), expectedExisting: false), 1);
+    db.documents.remove('users/owner/projects/226144');
+    expect(await store.loadExisting('226144'), isNull);
+    expect(await store.import(incoming('3'), expectedExisting: false), 1);
+    expect(db.documents['users/owner/projects/226144']!['subTasks'], hasLength(1));
+    expect(await store.import(incoming('3')), 0);
+  });
   test(
       'a lost acknowledgement followed by retry creates one project and one task',
       () async {

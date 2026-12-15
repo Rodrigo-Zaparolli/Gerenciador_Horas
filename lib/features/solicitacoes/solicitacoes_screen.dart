@@ -1,3 +1,4 @@
+import 'tracking_table_layout.dart';
 import '../dashboard/dialogs/external_comment_date_dialog.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -1209,6 +1210,7 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
               child: AppMetricCard(
                   icon: Icons.event_outlined,
                   label: 'Vencem em 7 dias',
+                  labelMaxLines: 2,
                   value: '$due',
                   accent: AppVisuals.violet)),
         ]));
@@ -1228,13 +1230,14 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.vertical,
-        child: DataTable(
+        child: TrackingTableViewport(
+            child: DataTable(
           showCheckboxColumn: false,
           columnSpacing: 12,
           horizontalMargin: 12,
           dataRowMaxHeight: 44,
           dataRowMinHeight: 36,
-          headingRowHeight: 40,
+          headingRowHeight: 56,
           headingRowColor: WidgetStateProperty.all(
             CoresDashboard.cabecalhoTabela,
           ),
@@ -1290,24 +1293,10 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
               ),
             ),
             DataColumn(
-              label: Text(
-                'Dias s/Atual',
-                style: TextStyle(
-                  fontSize: TamanhosApp.tabelaFonteCabecalho,
-                  fontWeight: FontWeight.bold,
-                  color: CoresApp.textoPrincipal,
-                ),
-              ),
+              label: const TrackingTableHeader('Dias sem atualização'),
             ),
             DataColumn(
-              label: Text(
-                'Atualiz. Obrigatória',
-                style: TextStyle(
-                  fontSize: TamanhosApp.tabelaFonteCabecalho,
-                  fontWeight: FontWeight.bold,
-                  color: CoresApp.textoPrincipal,
-                ),
-              ),
+              label: const TrackingTableHeader('Atualização obrigatória'),
             ),
             DataColumn(
               label: Text(
@@ -1502,7 +1491,8 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
                       ),
                     ),
                     showEditIcon: true,
-                    onTap: () => ExternalCommentDateDialog.show(context, row['id'].toString()),
+                    onTap: () => ExternalCommentDateDialog.show(
+                        context, row['id'].toString()),
                   ),
 
                   // ==================================================
@@ -1590,7 +1580,7 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
               );
             },
           ),
-        ),
+        )),
       ),
     );
   }
@@ -1614,13 +1604,14 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.vertical,
-        child: DataTable(
+        child: TrackingTableViewport(
+            child: DataTable(
           showCheckboxColumn: false,
           columnSpacing: 12,
           horizontalMargin: 12,
           dataRowMaxHeight: 44,
           dataRowMinHeight: 36,
-          headingRowHeight: 40,
+          headingRowHeight: 56,
           headingRowColor: WidgetStateProperty.all(
             CoresDashboard.cabecalhoTabela,
           ),
@@ -1676,24 +1667,10 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
               ),
             ),
             DataColumn(
-              label: Text(
-                'Dia S/Atual',
-                style: TextStyle(
-                  fontSize: TamanhosApp.tabelaFonteCabecalho,
-                  fontWeight: FontWeight.bold,
-                  color: CoresApp.textoPrincipal,
-                ),
-              ),
+              label: const TrackingTableHeader('Dias sem atualização'),
             ),
             DataColumn(
-              label: Text(
-                'Atualiz. Obrigatória',
-                style: TextStyle(
-                  fontSize: TamanhosApp.tabelaFonteCabecalho,
-                  fontWeight: FontWeight.bold,
-                  color: CoresApp.textoPrincipal,
-                ),
-              ),
+              label: const TrackingTableHeader('Atualização obrigatória'),
             ),
             DataColumn(
               label: Text(
@@ -1941,7 +1918,8 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
                       ),
                     ),
                     showEditIcon: true,
-                    onTap: () => ExternalCommentDateDialog.show(context, row['id'].toString()),
+                    onTap: () => ExternalCommentDateDialog.show(
+                        context, row['id'].toString()),
                   ),
 
                   // ==================================================
@@ -2136,7 +2114,7 @@ class _SolicitacoesScreenState extends State<SolicitacoesScreen> {
               );
             },
           ),
-        ),
+        )),
       ),
     );
   }

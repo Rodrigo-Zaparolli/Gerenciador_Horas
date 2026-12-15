@@ -22,6 +22,7 @@ class DailyHoursPoint {
 class GraficoHorasWidget extends StatelessWidget {
   final MonthlyHours? monthly;
   final double monthlyWorked;
+  final double billedDailyAverage;
   final List<DailyHoursPoint> points;
   final String Function(double) formatHours;
   final ValueChanged<DateTime>? onDayTap;
@@ -31,7 +32,7 @@ class GraficoHorasWidget extends StatelessWidget {
       required this.formatHours,
       this.onDayTap,
       this.monthly,
-      this.monthlyWorked = 0});
+      this.monthlyWorked = 0, this.billedDailyAverage = 0});
   static Color get cyan => AppPalette.accent;
   static Color get green => AppPalette.success;
   static Color get muted => AppPalette.secondary;
@@ -173,7 +174,8 @@ class GraficoHorasWidget extends StatelessWidget {
           }),
           Row(children: [
             summary('Trabalhadas no m\u00eas', monthlyWorked, cyan),
-            summary('Semana', week, green)
+            summary('Semana', week, green),
+            summary('Média cobrada/dia', billedDailyAverage, green)
           ]),
           const SizedBox(height: 9),
           Expanded(
@@ -264,6 +266,8 @@ class GraficoHorasWidget extends StatelessWidget {
                                                                             (point.hours / scale).clamp(0.0,
                                                                                 1.0)),
                                                                 decoration: BoxDecoration(
+                                                                    gradient: point.hours > 0 && !point.isHighlighted
+                                                                        ? AppVisuals.signatureGradient : null,
                                                                     color: point.hours <= 0
                                                                         ? muted
                                                                         : point.isHighlighted

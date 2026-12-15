@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:gerenciador_horas/features/dashboard/widgets/tabela_projetos_widget.dart';
-import 'package:gerenciador_horas/features/projects/widgets/project_reference_field.dart';
 import 'package:gerenciador_horas/domain/models/dashboard_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gerenciador_horas/data/services/firebase_service.dart';
-import 'package:gerenciador_horas/data/services/project_link_edit.dart';
 import 'package:gerenciador_horas/domain/models/project_model.dart';
 import 'received_work_store_test.dart' show ImportAuth, ImportDatabase;
 

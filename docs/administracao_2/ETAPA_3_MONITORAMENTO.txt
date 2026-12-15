@@ -1,0 +1,136 @@
+CENTRAL ADMINISTRATIVA 2.0 - ETAPA 3: MONITORAMENTO
+Data: 02/12/2026. Branch: evolucao-2.0.
+
+ESCOPO E ENTREGA
+Monitor de utilizacao ativa integrado acima do Navigator, com autenticacao e
+permissoes existentes. Abrange as telas e os modais do Gerenciador.
+Nao altera duracoes, cronometros, calculos, documentos ou operacoes do E-Desk.
+Nenhum deploy, commit, push ou alteracao de registros de producao.
+
+ARQUIVOS NOVOS
+lib/features/admin/monitoring/active_usage_clock.dart
+  Relogio puro, monotonicamente crescente. Separa atividade e tempo aberto.
+lib/features/admin/monitoring/usage_sink.dart
+  Contrato de persistencia isolado do relogio e da interface.
+lib/features/admin/monitoring/firestore_usage_sink.dart
+  Transacoes para sessao, reserva exclusiva e resumo diario.
+lib/features/admin/monitoring/usage_monitor.dart
+  Coordenacao de heartbeat, concorrencia, pausa, falhas e encerramento.
+lib/features/admin/monitoring/usage_monitor_host.dart
+  Host global sem reconstrucao visual por tick e sem interferencia na edicao.
+lib/features/admin/monitoring/usage_summary_service.dart
+  Consulta paginada de resumos, limitada a 90 dias por consulta.
+lib/features/admin/monitoring/usage_privacy_dialog.dart
+  Explicacao permanente em Perfil > Privacidade e uso.
+lib/core/platform/usage_visibility.dart
+lib/core/platform/usage_visibility_web.dart
+lib/core/platform/usage_visibility_stub.dart
+  Imports condicionais; visibilidade/foco no navegador e lifecycle no desktop.
+test/active_usage_monitor_test.dart
+test/usage_monitor_host_test.dart
+
+ARQUIVOS ALTERADOS NESTA ETAPA
+lib/app/app.dart: inclusao do host global.
+lib/features/admin/usage_recorder.dart: versao e associacao dos eventos a sessao.
+lib/features/admin/services/rating_session_service.dart: iniciar sessao em
+  transacao, impedindo enfileiramento offline de sessoes vazias a cada tentativa.
+lib/features/admin/admin_activity_panel.dart: descricoes compreensiveis dos
+  eventos novos.
+lib/shared/widgets/cabecalho.dart: acesso ao esclarecimento de privacidade.
+lib/data/services/time_log_store.dart: eventos apos edicao/exclusao confirmadas.
+lib/data/services/firebase_service.dart: eventos apos finalizar, reabrir e excluir.
+lib/features/dashboard/comentario/controllers/comment_session_delivery.dart:
+  evento de publicacao apenas no ramo ja confirmado pelo fluxo existente.
+firestore.rules: reserva exclusiva, resumo diario e campos opcionais de eventos.
+test/test_admin_experience_rules.py: novas verificacoes de reserva e agregacao.
+
+REGRAS DE MEDICAO
+Heartbeat padrao de 60 segundos, configuravel entre 30 e 90 no coordenador.
+Amostragem leve de 15 segundos, sem setState e sem consulta de historico.
+Interacao local agregada no maximo uma vez por segundo, sem gravacao por gesto.
+Inatividade de dois minutos suspende contagem. Perda de foco, minimizacao e
+aba oculta suspendem contagem conforme sinais disponiveis na plataforma.
+Intervalos longos de agendamento (>30 segundos) sao descartados para nao somar
+hibernacao/suspensao como uso ativo. O relogio utiliza Stopwatch, nao a hora do PC.
+Fechamento inesperado preserva somente o tempo confirmado no ultimo heartbeat;
+o intervalo ainda nao gravado pode ser perdido. Nao e preenchido artificialmente.
+
+MULTIPLAS ABAS/COMPUTADORES
+usage_profiles/{uid}/monitor/active contem sessionId, lastAt, released e revision.
+Uma transacao so pode adquirir a reserva se livre, explicitamente liberada ou
+expirada ha 100 segundos segundo o horario DO SERVIDOR.
+Apenas a sessao proprietaria pode incrementar tempo; uma nova proprietaria
+comeca sem reaproveitar o periodo da sessao anterior.
+Revision invalida sincroniza o estado sem repetir o delta incerto.
+O servidor exige incrementar sessao e resumo diario no mesmo commit.
+Fechar uma sessao secundaria nao libera nem toma a reserva de outra sessao.
+As reservas e contagens continuam sendo TELEMETRIA DO CLIENTE. Nao comprovam
+produtividade, presenca online ou conclusao independente de operacao remota.
+
+RESUMOS DIARIOS
+usage_profiles/{uid}/daily_usage/d{epochMillisecondsUTC}
+Campos: dayStart, activeSeconds, revision, sessionId, sessionRevision, updatedAt.
+Buckets diarios em UTC. Ao montar os graficos na Etapa 6, indicar explicitamente
+UTC e nao converter a meia-noite para um rotulo local de outro dia. Relatorios
+com corte exato em fuso local exigem tratar limites das sessoes separadamente.
+O tempo de um heartbeat e atribuido ao dia UTC do recebimento, com granularidade
+aproximada do intervalo. Nao equivale a uma folha de ponto.
+Consultores leem apenas sua propria utilizacao; o proprietario administrativo
+pode consultar os resumos dos demais sem acesso aos dados dos projetos.
+Nao carregar o historico completo de eventos para obter totais de tempo.
+
+FALHAS E RECONEXAO
+Um envio por vez; sem fila de heartbeats e sem tentativas automaticas agressivas.
+Falhas descartam o intervalo incerto, com espera progressiva de 60 a 300 segundos.
+Timeouts nao causam repeticao do mesmo incremento. Uma transacao posterior le a
+revisao gravada antes de continuar. Troca de conta invalida os callbacks antigos.
+Transacoes nao criam um backlog offline de sessoes. Nada deste monitoramento e
+aguardado pelas operacoes de negocio do usuario.
+
+EVENTOS COBERTOS
+Mantidos os registros existentes de acesso a modulos, abertura do app,
+projeto salvo, horas salvas, abertura de comentarios e preparacao de e-mail.
+Adicionados inicio/fim de sessao, apontamento editado/excluido, projeto
+finalizado/reaberto/excluido e comentario com publicacao confirmada pelo fluxo.
+Somente IDs, modulo, tipo, resultado, versao e horario sao registrados.
+Descricao dos comentarios, texto de e-mail, credenciais e conteudo digitado nao
+fazem parte da telemetria. O handler de teclado apenas sinaliza interacao e
+retorna false, sem registrar teclas ou consumir atalhos do usuario.
+As chamadas E-Desk existentes continuam registradas como solicitadas; nao foram
+convertidas em sucesso apenas por receber HTTP 200. A cobertura de resultados
+de todas as outras integracoes, fila, PDFs e tarefas ainda deve ser ampliada
+gradualmente junto aos respectivos pontos de confirmacao.
+Inicio de sessao restaurada nao deve ser rotulado como novo login confirmado.
+
+DESEMPENHO, CUSTOS E RETENCAO
+Nenhuma dependencia adicionada, servico de nuvem ou faturamento habilitado.
+Durante uso ativo estavel: aproximadamente tres leituras e tres gravacoes por
+heartbeat (sessao, reserva e resumo). A aquisicao inicial e menor; troca de foco
+e encerramento podem acrescentar operacoes. Abas secundarias fazem consultas
+limitadas enquanto ativas, sem somar tempo. Nao declarar custo zero.
+Nenhuma imagem e produzida, nenhuma animacao continua e nenhum listener de
+historico completo e criado. Os sinais do navegador sao removidos no dispose.
+A politica de retencao proposta na Etapa 2 continua pendente de aprovacao.
+Nao foi ativado TTL/expurgo e nenhum registro antigo foi apagado.
+
+VALIDACAO LOCAL
+70 testes Flutter na suite administrativa/regressoes com ADMIN_ACCESS_ENABLED.
+14 testes legados de comentarios aprovados na configuracao original sem a flag.
+21 testes de regras no emulador demo-gerenciador-admin, localhost:8180.
+A primeira rodada executou comentarios com flag administrativa sem a fixture de
+autorizacao que essa suite exige; essas falhas de configuracao foram isoladas e
+nao motivaram alteracoes no comportamento dos comentarios.
+Analise dos arquivos novos limpa. Arquivos legados mantem informacoes anteriores;
+o resultado final e registrado em .dart_tool/admin3_touched_analyze.log.
+Compilacao Web de validacao: .dart_tool/admin3_build_final.log.
+Nao houve testes reais contra E-Desk, contas ou dados de clientes.
+Windows: contrato/lifecycle e imports compilados nos testes Dart/Flutter VM;
+a minimizacao real em executavel Windows ainda precisa de validacao manual.
+
+PUBLICACAO E PROXIMA ETAPA
+As regras adicionais ainda NAO estao publicadas. Implantar regras compativeis
+antes de disponibilizar o build monitorado. Nenhum indice composto adicional
+e necessario para daily_usage; o ordenamento usa o indice simples de dayStart.
+Nao ha historico retroativo inventado. A coleta real comeca apos implantacao.
+Nova central visual e exibicao administrativa dos totais ficam para a Etapa 6.
+Proxima etapa do plano: Etapa 4, formulario voluntario de avaliacao do sistema.

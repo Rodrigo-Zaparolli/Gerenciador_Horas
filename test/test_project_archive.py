@@ -1,6 +1,7 @@
 import os
 import json
 os.environ['EDESK_LOCAL_MODE'] = 'true'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 import tempfile
 import unittest
 import uuid

@@ -1,13 +1,22 @@
 {
   "schemaVersion": 1,
-  "version": "84",
+  "version": "100",
   "status": "released",
   "changes": [
-    "Comentario: percentuais compactos e mais espaco para editar; contato sem rotulo duplicado e imagem original sem reducao automatica.",
-    "Alertas: comentario confirmado atualiza a central sem recarregar.",
-    "Fila: fecha o E-Desk ao encerrar o lote e mostra um unico resultado final.",
-    "Apontamentos: descarte da execucao sem concluir; editor no formato da conferencia.",
-    "Horas: diagnostico identifica o trabalho e a etapa da falha. A causa da interrupcao do lote maior ainda nao foi comprovada.",
-    "Requer atualizar e reiniciar a integracao v84."
-  ]
+    "Planilha: calcula edicoes em lote e reutiliza o status conferido depois de salvar, evitando uma abertura extra do Excel.",
+    "Preserva backups, formulas, macros e verificacao da revisao antes de substituir a planilha.",
+    "V02: corrige captura do cronograma quando o clipboard esta ocupado.",
+    "Horas: aguarda atualizacao do formulario e permite comentario opcional.",
+    "V01: salva senhas como texto literal sem alterar o formato da celula protegida.",
+    "Senhas da planilha aceitam caracteres especiais como texto literal, sem executar formulas.",
+    "Corrige a edi\u00e7\u00e3o das datas de in\u00edcio e fim no checklist Professional, preservando as f\u00f3rmulas originais.",
+    "Finalizar no E-Desk: Terminar e Voltar no trabalho selecionado, com verificacao da situacao gravada e sem concluir a solicitacao.",
+    "ADV: reconhece Localizar como link, imagem ou botao dentro de Trabalhos e aguarda a atualizacao ASP.NET, mantendo a verificacao de duplicidade antes de Inserir.",
+    "Abrir no E-Desk: localiza a solicitacao pelo ID com a sessao atual, valida o cabecalho e deixa a janela aberta para uso, sem gravacao automatica.",
+    "Trabalho mensal: aguarda atualizacao ASP.NET antes de localizar trabalhos e reconhece Localizar com icone, link ou botao.",
+    "Mantem Inserir na solicitacao, grupo FLUXO INVESTIMENTO ATENDIMENTO, tipo PS, equipe Consultoria Promob e usuario logado.",
+    "Preserva verificacao de duplicidade, Motivo de Retrabalho vazio e confirmacao antes do cadastro no app."
+  ],
+  "adminAccessEnabled": true,
+  "displayVersion": "V02"
 }

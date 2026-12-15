@@ -152,6 +152,26 @@ def obter_diretorio_debug():
 # MICROSOFT EXCEL -> IMAGEM REAL DO INTERVALO
 # ============================================================
 
+def guardar_clipboard_anterior(pythoncom):
+    """Best-effort backup: an unavailable OLE clipboard must not block Excel.
+
+    Windows can temporarily expose a busy clipboard or a format OLE cannot
+    retrieve. Only restore when a real backup was obtained; never invent one.
+    """
+    for attempt in range(3):
+        try:
+            original = pythoncom.OleGetClipboard()
+            if original is not None:
+                return original, True
+        except Exception:
+            # Do not log clipboard data, which may contain private information.
+            pass
+        if attempt < 2:
+            time.sleep(.1)
+    log("Clipboard anterior indisponivel; continuando a captura do Excel.")
+    return None, False
+
+
 def renderizar_intervalo_excel(
     caminho_arquivo,
     nome_aba,
@@ -276,8 +296,7 @@ def renderizar_intervalo_excel(
     clipboard_sequence = None
 
     try:
-        clipboard_original = pythoncom.OleGetClipboard()
-        clipboard_saved = True
+        clipboard_original, clipboard_saved = guardar_clipboard_anterior(pythoncom)
         log(
             "Abrindo Microsoft Excel em segundo plano "
             "para renderização real do intervalo."

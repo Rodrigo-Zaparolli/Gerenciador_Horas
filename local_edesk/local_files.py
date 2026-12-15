@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import quote, unquote, urlsplit
 
 LEGACY_DB_PATH = Path(__file__).resolve().parent.parent / '.edesk-local' / 'local-files.sqlite3'
@@ -40,7 +40,7 @@ SPREADSHEET_LAYOUTS = ('enterprise', 'professional-maker')
 PROJECT_ROOT_MOVE = True
 VERIFIED_PROJECT_MOVE = True
 SPREADSHEET_SHEET_NAMES = True
-SUPPORTED_ACTIONS = frozenset({'authorize', 'pick-file', 'pick-folder', 'create-folder', 'open', 'read', 'preview', 'excel-editor-read', 'excel-editor-write', 'excel-editor-preview', 'excel-editor-sheets', 'project-move-prepare', 'project-move-commit', 'project-document'})
+SUPPORTED_ACTIONS = frozenset({'authorize', 'pick-file', 'pick-folder', 'create-folder', 'open', 'read', 'preview', 'excel-editor-read', 'excel-editor-write', 'excel-editor-preview', 'excel-editor-sheets', 'project-move-prepare', 'project-move-commit', 'project-document', 'link-status', 'discover-workbooks', 'link-candidate'})
 
 
 def _absolute_windows_path(value):
@@ -361,6 +361,8 @@ def execute(uid, body, verified_user=None):
     if action not in SUPPORTED_ACTIONS:
         raise ValueError('Ação local inválida.')
     reference = body.get('reference')
+    if action in {'link-status', 'discover-workbooks', 'link-candidate'}:
+        return _inspect(uid, action, reference, body)
     editor = action in {'excel-editor-read', 'excel-editor-write', 'excel-editor-preview', 'excel-editor-sheets', 'project-document'}
     moving = action in {'project-move-prepare', 'project-move-commit'}
     if editor or moving:
@@ -465,6 +467,59 @@ def execute(uid, body, verified_user=None):
         return {'reference': reference}
     finally:
         picker_lock.release()
+
+
+def _inspect(uid, action, reference, body):
+    """Consulta um vinculo JA autorizado. Nunca abre seletor nem autoriza caminho fora da pasta do projeto."""
+    from local_edesk import link_health
+    if not isinstance(reference, str):
+        raise ValueError('Informe o vínculo da planilha ou da pasta.')
+    wanted = 'file' if action == 'link-status' else 'folder'
+    kind, _ = parse_reference(reference, uid)
+    if kind != wanted:
+        raise ValueError('O vínculo não é do tipo esperado para esta consulta.')
+    with _connection() as con:
+        record = con.execute('SELECT path,kind FROM files WHERE uid=? AND reference=?', (uid, reference)).fetchone()
+        if record is None:
+            record = _authorized_path(con, uid, reference, kind)
+        if record is None:
+            record = _authorized_legacy_project_path(con, uid, reference, kind, body.get('projectId'))
+    if record is None or record[1] != kind:
+        return {'state': 'unauthorized'}
+    path = Path(record[0])
+    try:
+        _check_expected_path(reference, path)
+    except ValueError:
+        return {'state': 'mismatch'}
+    if action == 'link-status':
+        return link_health.link_state(path)
+    if not path.is_dir():
+        return {'state': 'missing', 'candidates': [], 'truncated': False}
+    if action == 'discover-workbooks':
+        return {'state': 'ok', **link_health.discover_workbooks(path, body.get('requestNumber'))}
+    return _link_candidate(uid, path, body.get('candidate'), link_health)
+
+
+def _link_candidate(uid, folder, candidate, link_health):
+    """Vincula uma planilha achada DENTRO da pasta autorizada, por escolha explicita do usuario."""
+    parts = PurePosixPath(candidate).parts if isinstance(candidate, str) else ()
+    if (not parts or len(parts) > link_health.MAX_DEPTH + 1 or chr(92) in candidate or ':' in candidate
+            or PurePosixPath(candidate).is_absolute() or any(part in {'.', '..'} or part.startswith(('.', '~$')) for part in parts)):
+        raise ValueError('Planilha inválida para esta pasta.')
+    if PurePosixPath(candidate).suffix.lower() not in link_health.WORKBOOK_EXTENSIONS:
+        raise ValueError('Selecione uma planilha do Excel.')
+    folder = Path(folder).resolve(strict=True)
+    lexical = folder.joinpath(*parts)
+    try:
+        resolved = lexical.resolve(strict=True)
+    except OSError:
+        raise ValueError('A planilha não foi encontrada na pasta do projeto.')
+    # Atalhos, juncoes ou links que levem para fora da pasta fazem o caminho resolvido divergir do esperado.
+    if not _same_path(resolved, lexical) or not resolved.is_file():
+        raise ValueError('A planilha precisa estar diretamente dentro da pasta do projeto.')
+    reference = signed_reference(uid, resolved, 'file')
+    _save(uid, reference, resolved, 'file')
+    return {'reference': reference, 'name': resolved.name}
 
 
 def _save(uid, reference, path, kind, repair=False):

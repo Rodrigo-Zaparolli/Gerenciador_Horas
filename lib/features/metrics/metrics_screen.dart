@@ -1,3 +1,4 @@
+import '../../domain/models/business_days.dart';
 import 'package:gerenciador_horas/shared/widgets/redesign_components.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'monthly_performance.dart';
@@ -969,28 +970,8 @@ class _MetricsScreenState extends State<MetricsScreen> {
     int year,
     int month,
   ) {
-    final totalDays = DateTime(
-      year,
-      month + 1,
-      0,
-    ).day;
-
-    int count = 0;
-
-    for (int day = 1; day <= totalDays; day++) {
-      final date = DateTime(
-        year,
-        month,
-        day,
-      );
-
-      if (date.weekday != DateTime.saturday &&
-          date.weekday != DateTime.sunday) {
-        count++;
-      }
-    }
-
-    return count;
+    return businessDaysBetween(
+        DateTime(year, month), DateTime(year, month + 1, 0));
   }
 
   double _parseTimeToDouble(
@@ -2141,6 +2122,8 @@ class _MetricsScreenState extends State<MetricsScreen> {
     return Padding(
       padding: EdgeInsets.zero,
       child: MonthlyPerformance(
+        dailyCapacityMinutes:
+            (_parseTimeToDouble(_horasDiaController.text) * 60).round(),
         year: _ano,
         logs: widget.timeLogStore.logs,
         goals: List.generate(12,

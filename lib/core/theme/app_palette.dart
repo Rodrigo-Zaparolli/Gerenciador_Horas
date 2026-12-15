@@ -1,24 +1,26 @@
 import 'package:flutter/material.dart';
 import 'app_appearance.dart';
+import 'premium_theme_colors.dart';
+import 'arctic_ruby_colors.dart';
+import 'prism_signature.dart';
 
 /// Semantic colors shared by legacy screens and Material components.
 /// Document/Excel colors and status indicators are deliberately left intact.
 class AppPalette {
   AppPalette._();
+  static PrismPalette? get prism =>
+      PrismSignature.fromPreference(AppAppearance.instance.value.preference);
+  static bool get isArcticRuby =>
+      AppAppearance.instance.value == AppVisualTheme.arcticRuby;
+  static Color get selected =>
+      prism?.selected ??
+      (isArcticRuby
+          ? ArcticRubyColors.selected
+          : primary.withValues(alpha: .12));
+  static Color get information =>
+      prism?.information ??
+      (isArcticRuby ? ArcticRubyColors.information : primary);
   static bool get dark => AppAppearance.instance.isDark;
-  static final intermediateColors = {
-    Color(0xFFD5DFE9): Color(0xFFAAB7C7),
-    Color(0xFFE2E8EF): Color(0xFFC8D2DF),
-    Color(0xFFD3DEE9): Color(0xFFB8C5D5),
-    Color(0xFFCBD7E3): Color(0xFFB2BFD0),
-    Color(0xFFDAE4EE): Color(0xFFC0CDDC),
-    Color(0xFFAFBFD0): Color(0xFF7B8EA6),
-    Color(0xFF096AB5): Color(0xFF175C8E),
-    Color(0xFF08768C): Color(0xFF175C70),
-    Color(0xFF172B43): Color(0xFF17283B),
-    Color(0xFF435970): Color(0xFF304154),
-    Color(0xFF50647C): Color(0xFF394B60),
-  };
   static final slateColors = {
     Color(0xFFD5DFE9): Color(0xFFA5B4C2),
     Color(0xFFE2E8EF): Color(0xFFD3E2EF),
@@ -97,6 +99,12 @@ class AppPalette {
   };
   static Color resolve(Color light, Color darkColor, {required bool isDark}) {
     final theme = AppAppearance.instance.value;
+    // Translate legacy surface tokens through the same premium palette.
+    final premium = premiumThemeColors(theme);
+    if (premium != null) {
+      return premium[isDark ? darkColor : light] ??
+          (isDark ? darkColor : light);
+    }
     if (isDark) {
       final colors = switch (theme) {
         AppVisualTheme.black => blackColors,
@@ -111,7 +119,6 @@ class AppPalette {
       return colors[darkColor] ?? darkColor;
     }
     final colors = switch (theme) {
-      AppVisualTheme.intermediate => intermediateColors,
       AppVisualTheme.sand => sandColors,
       AppVisualTheme.slate => slateColors,
       AppVisualTheme.azure => azureColors,
@@ -170,7 +177,7 @@ class AppPalette {
   static Color get field =>
       choose(const Color(0xFFD3DEE9), const Color(0xFF101B2D));
   static Color get header =>
-      choose(const Color(0xFFCBD7E3), const Color(0xFF101B2D));
+      prism?.header ?? choose(const Color(0xFFCBD7E3), const Color(0xFF101B2D));
   static Color get raised =>
       choose(const Color(0xFFDAE4EE), const Color(0xFF203148));
   static Color get border =>
@@ -187,7 +194,8 @@ class AppPalette {
   /// Selects text from the actual painted background, independent of theme.
   static Color foregroundOn(Color background) {
     final opaque = Color.alphaBlend(background, surface);
-    const darkText = Color(0xFF0B1220);
+    final darkText =
+        isArcticRuby || prism != null ? Colors.black : const Color(0xFF0B1220);
     return contrast(Colors.white, opaque) >= contrast(darkText, opaque)
         ? Colors.white
         : darkText;

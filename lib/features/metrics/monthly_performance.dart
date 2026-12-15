@@ -1,3 +1,6 @@
+import 'monthly_billing_rhythm.dart';
+import '../../domain/models/monthly_performance_data.dart';
+export '../../domain/models/monthly_performance_data.dart';
 import '../../core/theme/app_visuals.dart';
 import '../../core/theme/app_palette.dart';
 import 'dart:math' as math;
@@ -14,39 +17,6 @@ String monthlyDayLabel(DateTime date) {
   return day;
 }
 
-class MonthlyPerformanceData {
-  MonthlyPerformanceData(DateTime month, Iterable<TimeLog> logs) {
-    charged = List.filled(DateTime(month.year, month.month + 1, 0).day, 0);
-    other = List.filled(charged.length, 0);
-    for (final log in logs) {
-      if (log.date.year != month.year || log.date.month != month.month) {
-        continue;
-      }
-      final kind = (log.typeHs ?? '')
-          .toLowerCase()
-          .replaceAll('ã', 'a')
-          .replaceAll('á', 'a')
-          .replaceAll('é', 'e')
-          .replaceAll('í', 'i')
-          .replaceAll('ó', 'o')
-          .replaceAll('ú', 'u')
-          .replaceAll('ç', 'c')
-          .replaceAll(RegExp(r'[^a-z0-9]'), '');
-      final bucket =
-          kind.contains('cobradas') && !kind.contains('nao') ? charged : other;
-      bucket[log.date.day - 1] += WorkDuration.minutes(log);
-    }
-  }
-  late final List<int> charged, other;
-  int get billed => charged.fold(0, (sum, value) => sum + value);
-  int get worked => billed + other.fold(0, (sum, value) => sum + value);
-  int get activeDays =>
-      List.generate(charged.length, (i) => charged[i] + other[i])
-          .where((v) => v > 0)
-          .length;
-  int get dailyAverage => activeDays == 0 ? 0 : (worked / activeDays).round();
-}
-
 class MonthlyPerformance extends StatefulWidget {
   const MonthlyPerformance(
       {super.key,
@@ -55,18 +25,28 @@ class MonthlyPerformance extends StatefulWidget {
       required this.goals,
       required this.chargedColor,
       required this.otherColor,
-      this.settings});
+      this.settings,
+      this.dailyCapacityMinutes = 500,
+      this.now});
   final int year;
   final List<TimeLog> logs;
   final List<int> goals;
   final Color chargedColor, otherColor;
   final Widget? settings;
+  final int dailyCapacityMinutes;
+  final DateTime? now;
   @override
   State<MonthlyPerformance> createState() => _MonthlyPerformanceState();
 }
 
 class _MonthlyPerformanceState extends State<MonthlyPerformance> {
-  int month = DateTime.now().month;
+  late int month;
+  @override
+  void initState() {
+    super.initState();
+    month = (widget.now ?? DateTime.now()).month;
+  }
+
   static const names = [
     'Janeiro',
     'Fevereiro',
@@ -259,7 +239,17 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
                   SizedBox(width: c.maxWidth * .32, child: sidebar(272)),
                 ])
               else ...[monthly(190), const SizedBox(height: 12), sidebar(280)],
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
+              MonthlyBillingRhythm(
+                  month: date,
+                  now: widget.now ?? DateTime.now(),
+                  goalMinutes: goal,
+                  billedMinutes: data.billed,
+                  averageMinutes: data.billedDailyAverage,
+                  activeDays: data.activeDays,
+                  dailyCapacityMinutes: widget.dailyCapacityMinutes,
+                  color: widget.chargedColor),
+              const SizedBox(height: 12),
               surface(
                   Wrap(spacing: 30, runSpacing: 8, children: [
                     const Text('Comparativo mensal',

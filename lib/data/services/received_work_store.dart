@@ -126,7 +126,11 @@ class ReceivedWorkStore {
         throw StateError(
             'O projeto foi removido durante a conferência. Busque os dados novamente.');
       }
-      final plan = planReceivedImport(project, current.data(), seen);
+      // Historical import receipts do not prove the project still exists.
+      // A deleted project may be recreated after a fresh review; existing
+      // projects retain the original duplicate protection.
+      final plan = planReceivedImport(
+          project, current.data(), current.exists ? seen : <String>{});
       if (plan.added == 0) return 0;
       if (expectedExisting == false && current.exists) {
         throw StateError(

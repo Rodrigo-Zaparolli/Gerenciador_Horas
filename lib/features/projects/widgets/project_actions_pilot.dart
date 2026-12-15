@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'project_actions_panel.dart';
 import 'package:flutter/material.dart';
 
 class ProjectActionsPilot extends StatelessWidget {
@@ -32,154 +32,184 @@ class ProjectActionsPilot extends StatelessWidget {
       onChecklist,
       onComment,
       onEmail;
-  final VoidCallback? onAudit, onAdv, onPluginNs, onPhases, onDocuments, onReport;
+  final VoidCallback? onAudit,
+      onAdv,
+      onPluginNs,
+      onPhases,
+      onDocuments,
+      onReport;
   final VoidCallback? onZendesk;
 
   Future<void> _more(BuildContext context) async {
-    final selected = await showGeneralDialog<String>(
+    final selected = await showDialog<String>(
         context: context,
-        barrierDismissible: true,
-        barrierLabel: 'Fechar ações do projeto',
-        transitionDuration: const Duration(milliseconds: 180),
-        transitionBuilder: (context, animation, secondary, child) =>
-            SlideTransition(
-                position: Tween(begin: const Offset(1, 0), end: Offset.zero)
-                    .animate(animation),
-                child: child),
-        pageBuilder: (context, animation, secondary) => Align(
-            alignment: Alignment.centerRight,
-            child: SizedBox(
-                width: math.min(470, MediaQuery.sizeOf(context).width),
-                height: MediaQuery.sizeOf(context).height,
-                child: Material(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: SafeArea(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                          Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 16, 12, 16),
-                              child: Row(children: [
-                                const Expanded(
-                                    child: Text('Ações do projeto',
-                                        style: TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.bold))),
-                                IconButton(
-                                    tooltip: 'Fechar painel',
-                                    onPressed: () => Navigator.pop(context),
-                                    icon: const Icon(Icons.close)),
-                              ])),
-                          const Divider(height: 1),
-                          Expanded(
-                              child: SingleChildScrollView(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        if (projectId.isNotEmpty ||
-                                            client.isNotEmpty)
-                                          Container(
-                                              padding: const EdgeInsets.all(14),
-                                              decoration: BoxDecoration(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .primary
-                                                      .withValues(alpha: .08),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12)),
-                                              child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                        'Solicitação $projectId',
-                                                        style: TextStyle(
-                                                            color: Theme.of(
-                                                                    context)
-                                                                .colorScheme
-                                                                .primary)),
-                                                    const SizedBox(height: 6),
-                                                    Text(client,
-                                                        style: const TextStyle(
-                                                            fontWeight:
-                                                                FontWeight
-                                                                    .bold)),
-                                                    if (serviceType.isNotEmpty)
-                                                      Text(serviceType),
-                                                  ])),
-                                        _group('Arquivos e checklist'),
-                                        if (onDocuments != null)
-                                          _tile(context, 'documents', Icons.edit_calendar_outlined,
-                                              'Cronograma e Plano de Projeto',
-                                              'Editar os dias e imprimir os documentos', enabled: hasExcel),
-                                        if (onReport != null)
-                                          _tile(context, 'report', Icons.description_outlined,
-                                              'Relatório de atividades', 'Consultoria e Implantação de Plugin'),
-                                        _tile(
-                                            context,
-                                            'folder',
-                                            Icons.folder_outlined,
-                                            'Abrir pasta',
-                                            'Acessar os arquivos do projeto',
-                                            enabled: hasFolder),
-                                        _tile(
-                                            context,
-                                            'open',
-                                            Icons.table_chart_outlined,
-                                            'Abrir planilha no Excel',
-                                            'Abrir o arquivo no aplicativo Excel',
-                                            enabled: hasExcel),
-                                        _tile(
-                                            context,
-                                            'check',
-                                            Icons.checklist_rounded,
-                                            'Checklist',
-                                            'Acompanhar as tarefas de cada etapa'),
-                                        if (onAudit != null || onPhases != null)
-                                          _group('Conferência e fases'),
-                                        if (onAudit != null)
-                                          _tile(
-                                              context,
-                                              'audit',
-                                              Icons.fact_check_outlined,
-                                              'Conferir este projeto no E-Desk',
-                                              'Comparar fases, datas e horas'),
-                                        if (onPhases != null)
-                                          _tile(
-                                              context,
-                                              'phases',
-                                              Icons.sync,
-                                              'Enviar fases ao E-Desk',
-                                              'Revisar as etapas antes de enviar'),
-                                        if (onZendesk != null) ...[
-                                          _group('Suporte técnico'),
-                                          _tile(context, 'zendesk', Icons.confirmation_number_outlined,
-                                            'Abrir solicitação no Zendesk', 'Prioridade oficial, print e conferência antes de enviar'),
-                                        ],
-                                        if (onAdv != null || onPluginNs != null)
-                                          _group('Solicitações ao E-Desk'),
-                                        if (onAdv != null)
-                                          _tile(
-                                              context,
-                                              'adv',
-                                              Icons.add_task,
-                                              'Criar trabalho para ADV',
-                                              'Programação · Equipe Go Live'),
-                                        if (onPluginNs != null)
-                                          _tile(
-                                              context,
-                                              'plugin-ns',
-                                              Icons.add_task,
-                                              'Solicitar NS de plugin',
-                                              'Dados do cliente e plugin editáveis'),
-                                      ]))),
-                        ]))))));
+        builder: (context) {
+          final colors = Theme.of(context).colorScheme;
+          Widget menu() => Material(
+              color: colors.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: colors.outlineVariant)),
+              child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                        child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text('ACESSO RÁPIDO',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    letterSpacing: 1.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.onSurfaceVariant)))),
+                    for (final item in <(String, IconData, String, bool)>[
+                      (
+                        'spreadsheet',
+                        Icons.edit_note_rounded,
+                        'Editar planilha no sistema',
+                        hasExcel
+                      ),
+                      ('work', Icons.edit_outlined, 'Editar trabalho', true),
+                      (
+                        'comment',
+                        Icons.chat_bubble_outline_rounded,
+                        'Comentários',
+                        true
+                      ),
+                      ('email', Icons.mail_outline_rounded, 'E-mails', true),
+                    ])
+                      ListTile(
+                          dense: true,
+                          enabled: item.$4,
+                          leading: Icon(item.$2,
+                              size: 19, color: item.$4 ? colors.primary : null),
+                          title: Text(item.$3,
+                              style: const TextStyle(fontSize: 13)),
+                          onTap: item.$4
+                              ? () => Navigator.pop(context, item.$1)
+                              : null),
+                    const Divider(),
+                    ListTile(
+                        dense: true,
+                        selected: true,
+                        selectedTileColor:
+                            colors.primary.withValues(alpha: .12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                        leading: const Icon(Icons.dashboard_outlined, size: 20),
+                        title: const Text('Mais ações…')),
+                  ])));
+          Widget panel(double width) => ProjectActionsPanel(
+                  projectId: projectId,
+                  client: client,
+                  serviceType: serviceType,
+                  actions: [
+                    if (onDocuments != null)
+                      ProjectPanelAction(
+                          'documents',
+                          Icons.edit_calendar_outlined,
+                          'Cronograma e documentos',
+                          'Planejamento do projeto',
+                          'Documentos e planejamento',
+                          const Color(0xff77baff),
+                          enabled: hasExcel),
+                    if (onReport != null)
+                      const ProjectPanelAction(
+                          'report',
+                          Icons.description_outlined,
+                          'Relatório de atividades',
+                          'Atendimentos e impressão',
+                          'Documentos e planejamento',
+                          Color(0xff77baff)),
+                    ProjectPanelAction(
+                        'folder',
+                        Icons.folder_outlined,
+                        'Abrir pasta',
+                        'Arquivos vinculados',
+                        'Documentos e planejamento',
+                        const Color(0xffe5bf6b),
+                        enabled: hasFolder),
+                    ProjectPanelAction(
+                        'open',
+                        Icons.table_chart_outlined,
+                        'Abrir planilha no Excel',
+                        'Abrir planilha do projeto',
+                        'Documentos e planejamento',
+                        const Color(0xff56d9a7),
+                        enabled: hasExcel),
+                    const ProjectPanelAction(
+                        'check',
+                        Icons.checklist_rounded,
+                        'Checklist',
+                        'Controle de atividades',
+                        'Documentos e planejamento',
+                        Color(0xffb6a1ef)),
+                    if (onAudit != null)
+                      const ProjectPanelAction(
+                          'audit',
+                          Icons.fact_check_outlined,
+                          'Conferir E-Desk',
+                          'Validar fases, datas e horas',
+                          'Integração E-Desk',
+                          Color(0xff77cbed)),
+                    if (onPhases != null)
+                      const ProjectPanelAction(
+                          'phases',
+                          Icons.sync,
+                          'Enviar fases',
+                          'Revisar e sincronizar',
+                          'Integração E-Desk',
+                          Color(0xff57d5d0)),
+                    if (onZendesk != null)
+                      const ProjectPanelAction(
+                          'zendesk',
+                          Icons.confirmation_number_outlined,
+                          'Zendesk',
+                          'Abrir solicitação de suporte',
+                          'Suporte e solicitações',
+                          Color(0xffb6a1ef)),
+                    if (onAdv != null)
+                      const ProjectPanelAction(
+                          'adv',
+                          Icons.add_task,
+                          'Trabalho para ADV',
+                          'Programação · Equipe Go Live',
+                          'Suporte e solicitações',
+                          Color(0xff77baff)),
+                    if (onPluginNs != null)
+                      const ProjectPanelAction(
+                          'plugin-ns',
+                          Icons.vpn_key_outlined,
+                          'NS de plugin',
+                          'Solicitação para o cliente',
+                          'Suporte e solicitações',
+                          Color(0xffe5bf6b)),
+                  ]);
+          return Dialog(
+              insetPadding: const EdgeInsets.all(16),
+              backgroundColor: Colors.transparent,
+              child: SizedBox(
+                  width: 930,
+                  child: SingleChildScrollView(
+                      child: LayoutBuilder(builder: (context, c) {
+                    if (c.maxWidth < 720) return panel(c.maxWidth);
+                    final width = c.maxWidth - 274;
+                    return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: 260, child: menu()),
+                          const SizedBox(width: 14),
+                          Expanded(child: panel(width))
+                        ]);
+                  }))));
+        });
     if (!context.mounted) return;
     final actions = <String, VoidCallback>{
+      'spreadsheet': onEditSpreadsheet,
+      'work': onEditWork,
+      'comment': onComment,
+      'email': onEmail,
       if (onZendesk != null) 'zendesk': onZendesk!,
       if (onDocuments != null) 'documents': onDocuments!,
       if (onReport != null) 'report': onReport!,
@@ -191,32 +221,12 @@ class ProjectActionsPilot extends StatelessWidget {
       if (onPluginNs != null) 'plugin-ns': onPluginNs!,
       if (onPhases != null) 'phases': onPhases!
     };
-    if ((selected == 'folder' && !hasFolder) || (selected == 'open' && !hasExcel)) return;
+    if ((selected == 'folder' && !hasFolder) ||
+        (selected == 'open' && !hasExcel)) {
+      return;
+    }
     actions[selected]?.call();
   }
-
-  Widget _group(String title) => Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 10),
-      child: Text(title,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)));
-  Widget _tile(BuildContext context, String value, IconData icon, String title,
-          String subtitle, {bool enabled = true}) =>
-      Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
-                  enabled: enabled,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  title: _ActionMenuLabel(icon, title, enabled: enabled),
-                  subtitle: Padding(
-                      padding: const EdgeInsets.only(left: 32, top: 4),
-                      child:
-                          Text(subtitle, style: const TextStyle(fontSize: 12))),
-                  trailing: const Icon(Icons.chevron_right, size: 18),
-                  onTap:
-                      enabled ? () => Navigator.pop(context, value) : null)));
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<String>(
@@ -240,9 +250,11 @@ class ProjectActionsPilot extends StatelessWidget {
       },
       itemBuilder: (_) => [
             PopupMenuItem(
-                value: 'spreadsheet', enabled: hasExcel,
-                child: _ActionMenuLabel(Icons.edit_note_rounded,
-                    'Editar planilha no sistema', enabled: hasExcel)),
+                value: 'spreadsheet',
+                enabled: hasExcel,
+                child: _ActionMenuLabel(
+                    Icons.edit_note_rounded, 'Editar planilha no sistema',
+                    enabled: hasExcel)),
             const PopupMenuItem(
                 value: 'work',
                 child:

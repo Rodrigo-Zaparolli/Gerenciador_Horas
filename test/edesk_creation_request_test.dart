@@ -63,6 +63,28 @@ void main() {
         throwsFormatException);
     expect(sends, 2);
   });
+  test('HTML server failure becomes an actionable error without retrying',
+      () async {
+    final factory = EdeskIntegrationApi.clientFactory;
+    addTearDown(() => EdeskIntegrationApi.clientFactory = factory);
+    var sends = 0;
+    EdeskIntegrationApi.clientFactory = () => MockClient((request) async {
+          sends++;
+          return http.Response(
+              '<!doctype html><title>Internal Server Error</title>', 500);
+        });
+    await expectLater(
+        EdeskIntegrationApi.call('/api/edesk/mensal',
+            authenticated: false,
+            baseUrl: 'http://127.0.0.1:8765',
+            body: {
+              'request': {'subject': 'Revisado'},
+              'enviar': true
+            }),
+        throwsA(isA<StateError>().having(
+            (e) => e.message.toString(), 'message', contains('HTTP 500'))));
+    expect(sends, 1);
+  });
   test('Status and other non-creation requests stay untouched', () {
     final body = {'key': 'value'};
     expect(identical(edeskCreationBody('/api/edesk/status', body), body), true);

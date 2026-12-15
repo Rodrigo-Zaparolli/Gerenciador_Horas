@@ -1,5 +1,6 @@
 import 'package:gerenciador_horas/domain/models/history_period.dart';
 import 'dart:async';
+import '../../features/admin/usage_recorder.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -15,7 +16,8 @@ class TimeLogStore extends ChangeNotifier {
 
   String? _openedWorkTarget;
   String? _openedWorkOwner;
-  String? get openedWorkTarget => _openedWorkOwner == _userId ? _openedWorkTarget : null;
+  String? get openedWorkTarget =>
+      _openedWorkOwner == _userId ? _openedWorkTarget : null;
   void selectOpenedWork(String target) {
     _openedWorkOwner = _userId;
     _openedWorkTarget = target;
@@ -41,11 +43,13 @@ class TimeLogStore extends ChangeNotifier {
   Object? loadError;
   bool _disposed = false;
   Future<void> setHistoryPeriod(DateTime? start, DateTime? end) async {
-    final next = start != null && end != null ? HistoryPeriod(start, end) : null;
+    final next =
+        start != null && end != null ? HistoryPeriod(start, end) : null;
     if (next?.signature == _historyPeriod?.signature) return;
     _historyPeriod = next;
     await startListeningToProjects(_activeProjectIds.toList());
   }
+
   Future<void> retryListening() async {
     loadError = null;
     await stopListening();
@@ -53,6 +57,107 @@ class TimeLogStore extends ChangeNotifier {
   }
 
   String? get _userId => _auth.currentUser?.uid;
+
+  /// Explicit recovery uses the existing history reader, including legacy dates.
+  /// Independent of the currently selected day and never modifies time records.
+  Future<List<TimeLog>> readDeliveryPeriod(DateTime start, DateTime end) async {
+    final owner = _userId;
+    if (owner == null) throw StateError('Conta indisponivel.');
+    final ids = {..._activeProjectIds, ...await _getCompletedProjectIds()};
+    final rows = <TimeLog>[];
+    final first = DateTime(start.year, start.month, start.day);
+    final last = DateTime(end.year, end.month, end.day + 1);
+    for (final id in ids) {
+      QueryDocumentSnapshot<Map<String, dynamic>>? after;
+      do {
+        if (_userId != owner || _disposed) throw StateError('A conta mudou.');
+        final page = await readHistoryPage(id, after: after);
+        rows.addAll(page.logs.where((log) =>
+          !log.date.isBefore(first) && log.date.isBefore(last)));
+        after = page.next;
+      } while (after != null);
+    }
+    return rows;
+  }
+
+  /// Independent read-only page; never changes Tasks filters or subscriptions.
+  Future<
+          ({
+            List<TimeLog> logs,
+            QueryDocumentSnapshot<Map<String, dynamic>>? next
+          })>
+      readHistoryPage(String projectId,
+          {QueryDocumentSnapshot<Map<String, dynamic>>? after}) async {
+    final uid = _userId;
+    if (uid == null ||
+        _disposed ||
+        projectId.isEmpty ||
+        projectId.contains('/')) {
+      throw StateError('Conta ou projeto inválido.');
+    }
+    Query<Map<String, dynamic>> query = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('projects')
+        .doc(projectId)
+        .collection('time_logs')
+        .orderBy(FieldPath.documentId)
+        .limit(500);
+    if (after != null) query = query.startAfterDocument(after);
+    final result = await query
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 30));
+    if (_userId != uid || _disposed) throw StateError('A conta mudou.');
+    return (
+      logs: result.docs
+          .map((doc) {
+            final data = doc.data();
+            DateTime? dateOf(Object? value) => value is Timestamp ? value.toDate() : value is DateTime ? value : value is String ? DateTime.tryParse(value) : null;
+            final date = dateOf(data['date']) ?? dateOf(data['createdAt']);
+            if (date == null) throw const FormatException('Apontamento sem data identificável.');
+            final log = _timeLogFromDocument(projectId, doc, trace: false);
+            log.date = date;
+            final minutes = int.tryParse('${data['durationMinutes']}');
+            if (minutes != null && minutes > 0) log.durationMinutes = minutes;
+            return log;
+          })
+          .toList(),
+      next: result.docs.length == 500 ? result.docs.last : null
+    );
+  }
+
+  /// Read-only, complete work history independent of the Tasks period filter.
+  /// Filtering the project collection locally also supports legacy documents
+  /// without adding a new composite Firestore index.
+  Future<List<TimeLog>> loadWorkHistory(
+      String projectId, String targetId) async {
+    final uid = _userId;
+    if (uid == null || _disposed) throw StateError('Entre novamente no app.');
+    if (projectId.trim().isEmpty ||
+        projectId.contains('/') ||
+        !targetId.startsWith('${projectId}_')) {
+      throw ArgumentError('Trabalho inválido.');
+    }
+    final snapshot = await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('projects')
+        .doc(projectId)
+        .collection('time_logs')
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 20));
+    if (_disposed || uid != _userId)
+      throw StateError('A conta mudou. Reabra o histórico.');
+    final result = snapshot.docs
+        .map((doc) => _timeLogFromDocument(projectId, doc))
+        .where((log) => log.targetId == targetId && log.isRegistered)
+        .toList();
+    result.sort((a, b) {
+      final date = b.date.compareTo(a.date);
+      return date != 0 ? date : b.startTime.compareTo(a.startTime);
+    });
+    return result;
+  }
 
   /// Fresh server reads, independent of the history/search currently displayed.
   /// Any failed query aborts the preparation instead of sending a partial day.
@@ -65,35 +170,54 @@ class TimeLogStore extends ChangeNotifier {
         throw StateError('A conta foi alterada. Prepare o envio novamente.');
       }
     }
-    final start = DateTime(day.year, day.month, day.day - (includePreviousDay ? 1 : 0));
+
+    final start =
+        DateTime(day.year, day.month, day.day - (includePreviousDay ? 1 : 0));
     final end = DateTime(day.year, day.month, day.day + 1);
     final user = _firestore.collection('users').doc(uid);
     final collections = await Future.wait([
       user.collection('projects').get(const GetOptions(source: Source.server)),
-      user.collection('completed_projects').get(const GetOptions(source: Source.server)),
+      user
+          .collection('completed_projects')
+          .get(const GetOptions(source: Source.server)),
     ]).timeout(const Duration(seconds: 20));
     checkOwner();
     final ids = <String>{
       ...collections[0].docs.map((doc) => doc.id),
-      ...collections[1].docs.map((doc) => (doc.data()['id']?.toString().trim().isNotEmpty ?? false)
-          ? doc.data()['id'].toString().trim() : doc.id),
+      ...collections[1].docs.map((doc) =>
+          (doc.data()['id']?.toString().trim().isNotEmpty ?? false)
+              ? doc.data()['id'].toString().trim()
+              : doc.id),
       if (_subscriptionOwner == uid) ..._activeProjectIds,
-    }.toList()..sort();
+    }.toList()
+      ..sort();
     final result = <TimeLog>[];
     for (var offset = 0; offset < ids.length; offset += 6) {
       final batch = ids.skip(offset).take(6);
       final parts = await Future.wait(batch.map((id) async {
-        Query<Map<String, dynamic>> query = user.collection('projects').doc(id).collection('time_logs');
-        if (_subscriptionOwner == uid && _fullyLoadedProjects.contains(id) && !_legacyDateProjects.contains(id)) {
-          query = query.where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+        Query<Map<String, dynamic>> query =
+            user.collection('projects').doc(id).collection('time_logs');
+        if (_subscriptionOwner == uid &&
+            _fullyLoadedProjects.contains(id) &&
+            !_legacyDateProjects.contains(id)) {
+          query = query
+              .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
               .where('date', isLessThan: Timestamp.fromDate(end));
         }
-        final snapshot = await query.get(const GetOptions(source: Source.server));
+        final snapshot =
+            await query.get(const GetOptions(source: Source.server));
         checkOwner();
         // A missing date must never silently become "today" for a send.
-        return snapshot.docs.where((doc) => doc.data()['date'] is Timestamp || doc.data()['createdAt'] is Timestamp)
+        return snapshot.docs
+            .where((doc) =>
+                doc.data()['date'] is Timestamp ||
+                doc.data()['createdAt'] is Timestamp)
             .map((doc) => _timeLogFromDocument(id, doc))
-            .where((log) => (!registeredOnly || log.isRegistered) && !log.date.isBefore(start) && log.date.isBefore(end)).toList();
+            .where((log) =>
+                (!registeredOnly || log.isRegistered) &&
+                !log.date.isBefore(start) &&
+                log.date.isBefore(end))
+            .toList();
       })).timeout(const Duration(seconds: 20));
       checkOwner();
       result.addAll(parts.expand((part) => part));
@@ -428,8 +552,9 @@ class TimeLogStore extends ChangeNotifier {
 
   TimeLog _timeLogFromDocument(
     String projectId,
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
+    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+    bool trace = true,
+  }) {
     final data = doc.data();
 
     DateTime date = DateTime.now();
@@ -472,6 +597,7 @@ class TimeLogStore extends ChangeNotifier {
     final log = TimeLog(
       id: doc.id,
       targetId: targetId.isNotEmpty ? targetId : projectId,
+      projectId: projectId,
       hours: hours,
       description: description,
       isRegistered: isRegistered,
@@ -484,7 +610,7 @@ class TimeLogStore extends ChangeNotifier {
       typeHs: data['typeHs']?.toString(),
     );
 
-    debugPrint(
+    if (trace) debugPrint(
       'TimeLogStore: TimeLog convertido | '
       'id=${log.id} | '
       'projectId=$projectId | '
@@ -575,11 +701,16 @@ class TimeLogStore extends ChangeNotifier {
     _activeProjectIds = projectIds.toSet();
     final completedProjectIds = await _getCompletedProjectIds();
 
-    if (_disposed || generation != _subscriptionGeneration || userId != _userId) return;
+    if (_disposed || generation != _subscriptionGeneration || userId != _userId)
+      return;
     _activeProjectIds = projectIds.toSet();
     ids.addAll(completedProjectIds);
     final desired = <String, String>{
-      for (final id in ids) id: _legacyDateProjects.contains(id) || !_fullyLoadedProjects.contains(id) ? 'all' : _historyPeriod?.signature ?? 'all'
+      for (final id in ids)
+        id: _legacyDateProjects.contains(id) ||
+                !_fullyLoadedProjects.contains(id)
+            ? 'all'
+            : _historyPeriod?.signature ?? 'all'
     };
     final changes = SubscriptionChanges(_querySignatures, desired);
     lastSubscriptionChanges = changes.add.length;
@@ -598,23 +729,35 @@ class TimeLogStore extends ChangeNotifier {
     );
 
     for (final id in changes.add) {
-      final period = _legacyDateProjects.contains(id) || !_fullyLoadedProjects.contains(id) ? null : _historyPeriod;
-      Query<Map<String, dynamic>> query = _firestore.collection('users').doc(userId).collection('projects').doc(id).collection('time_logs');
+      final period =
+          _legacyDateProjects.contains(id) || !_fullyLoadedProjects.contains(id)
+              ? null
+              : _historyPeriod;
+      Query<Map<String, dynamic>> query = _firestore
+          .collection('users')
+          .doc(userId)
+          .collection('projects')
+          .doc(id)
+          .collection('time_logs');
       if (period != null) {
-        query = query.where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(period.start))
+        query = query
+            .where('date',
+                isGreaterThanOrEqualTo: Timestamp.fromDate(period.start))
             .where('date', isLessThan: Timestamp.fromDate(period.endExclusive));
       }
       final signature = desired[id]!;
       _querySignatures[id] = signature;
       _subscriptions[id] = query.snapshots().listen((snapshot) {
-        if (_disposed || _userId != userId || _querySignatures[id] != signature) return;
+        if (_disposed || _userId != userId || _querySignatures[id] != signature)
+          return;
         _replaceProjectLogs(projectId: id, snapshot: snapshot, period: period);
         if (period == null) {
           _fullyLoadedProjects.add(id);
           if (_historyPeriod != null && !_legacyDateProjects.contains(id)) {
             _scopeRefresh?.cancel();
             _scopeRefresh = Timer(const Duration(milliseconds: 250), () {
-              if (!_disposed) unawaited(startListeningToProjects(_activeProjectIds.toList()));
+              if (!_disposed)
+                unawaited(startListeningToProjects(_activeProjectIds.toList()));
             });
           }
         }
@@ -624,7 +767,8 @@ class TimeLogStore extends ChangeNotifier {
         notifyListeners();
       });
     }
-    debugPrint('TimeLogStore: $lastSubscriptionChanges subscriptions refreshed, period=${_historyPeriod?.signature ?? "all"}');
+    debugPrint(
+        'TimeLogStore: $lastSubscriptionChanges subscriptions refreshed, period=${_historyPeriod?.signature ?? "all"}');
   }
 
   // ============================================================
@@ -640,7 +784,10 @@ class TimeLogStore extends ChangeNotifier {
       (log) {
         final baseProjectId = _getProjectIdFromLog(log);
 
-        return baseProjectId != projectId || (period != null && (!period.contains(log.date) || _legacyDateProjects.contains(projectId)));
+        return baseProjectId != projectId ||
+            (period != null &&
+                (!period.contains(log.date) ||
+                    _legacyDateProjects.contains(projectId)));
       },
     ).toList();
 
@@ -858,6 +1005,8 @@ class TimeLogStore extends ChangeNotifier {
       SetOptions(merge: true),
     );
 
+    unawaited(UsageRecorder.instance.record('hours', 'hours_saved',
+        outcome: 'success', projectId: id, expectedUid: userId));
     return logId;
   }
 
@@ -1078,6 +1227,8 @@ class TimeLogStore extends ChangeNotifier {
     );
 
     update(log);
+    unawaited(UsageRecorder.instance.record('hours', 'hours_updated',
+        outcome: 'success', projectId: projectId, expectedUid: userId));
   }
 
   // ============================================================
@@ -1115,6 +1266,8 @@ class TimeLogStore extends ChangeNotifier {
         .delete();
 
     removeById(log.id);
+    unawaited(UsageRecorder.instance.record('hours', 'hours_removed',
+        outcome: 'success', projectId: projectId, expectedUid: userId));
   }
 
   // ============================================================

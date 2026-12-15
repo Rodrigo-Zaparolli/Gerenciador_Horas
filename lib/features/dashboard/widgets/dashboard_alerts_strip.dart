@@ -172,6 +172,7 @@ class _DashboardAlertsStripState extends State<DashboardAlertsStrip> {
                             fontSize: 11,
                             fontWeight: FontWeight.w700))),
                 Expanded(
+                    flex: 3,
                     child: Text(item.client,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -179,6 +180,18 @@ class _DashboardAlertsStripState extends State<DashboardAlertsStrip> {
                             color: AppPalette.text,
                             fontSize: 11,
                             fontWeight: FontWeight.w600))),
+                const SizedBox(width: 8),
+                Expanded(
+                    flex: 2,
+                    child: Tooltip(
+                        message: item.stage,
+                        child: Text(item.stage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: AppPalette.accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600)))),
                 const SizedBox(width: 8),
                 Text(formatDate(item.planEnd),
                     style:

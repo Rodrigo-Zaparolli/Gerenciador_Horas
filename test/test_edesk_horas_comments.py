@@ -7,6 +7,10 @@ from edesk_horas import acrescentar_trabalho_realizado
 
 
 class TrabalhoRealizadoTest(unittest.TestCase):
+    def test_empty_optional_comment_does_not_add_blank_entry(self):
+        self.assertEqual(acrescentar_trabalho_realizado('History', 'History', '11/12/2026', ''), 'History')
+        self.assertEqual(acrescentar_trabalho_realizado('', '', '11/12/2026', '  '), '')
+
     def test_retry_preserves_history_when_later_hours_already_appended(self):
         history = '21/10/2026: - First\n21/10/2026: - Second'
         self.assertEqual(

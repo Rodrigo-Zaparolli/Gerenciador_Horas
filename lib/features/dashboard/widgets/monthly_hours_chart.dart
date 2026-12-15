@@ -1,3 +1,4 @@
+import '../../../domain/models/monthly_performance_data.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
         formatHours: widget.formatHours,
         onDayTap: widget.onDayTap,
         monthly: monthly,
+        billedDailyAverage: MonthlyPerformanceData(now, widget.logs).billedDailyAverage / 60,
         monthlyWorked: MonthlyHours.workedInMonth(now, widget.logs));
     if (uid == null) return chart(null);
     final user = FirebaseFirestore.instance.collection('users').doc(uid);

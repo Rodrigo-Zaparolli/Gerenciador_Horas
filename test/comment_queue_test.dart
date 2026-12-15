@@ -12,6 +12,19 @@ const sent = EdeskSendResult(
         '{"operation":"comentarios","commentSaved":true,"percentageConfirmed":true}');
 
 void main() {
+  test('large image snapshot survives queue chunks without an oversized history document', () {
+    final data = queueFixture().data;
+    final image = List.filled(900000, 'A').join();
+    data['images'] = [image];
+    data['snapshot'] = {...Map<String, dynamic>.from(data['snapshot'] as Map),
+      'imagensBase64': [image], 'imagemBase64': image};
+    final comment = QueuedComment(data);
+    final restored = decodeQueueParts(comment.id, encodeQueueParts(comment));
+    expect(restored.snapshot['imagensBase64'], [image]);
+    expect(restored.historySnapshot['queueSnapshotId'], comment.id);
+    expect(restored.historySnapshot.containsKey('imagemBase64'), isFalse);
+    expect(queueFixture().historySnapshot, queueFixture().snapshot);
+  });
   test('browser closes once after all receipts, never between items', () async {
     final store=MemoryCommentQueue();
     final first=queueFixture('2268001'),second=queueFixture('2268002');

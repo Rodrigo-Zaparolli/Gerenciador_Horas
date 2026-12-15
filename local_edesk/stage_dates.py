@@ -1,4 +1,4 @@
-"""Explicit summary-date overrides; retain the original formula as fallback."""
+"""Resolve stage edits through timeline inputs and recover legacy overrides."""
 from datetime import datetime
 import re
 
@@ -91,3 +91,67 @@ def validate_summary_periods(preview):
             raise ValueError(f"Confira as datas calculadas de {row['label']} antes de salvar.") from None
         if end < start:
             raise ValueError(f"O ajuste deixou o fim de {row['label']} anterior ao inicio. O original foi preservado.")
+
+
+def resolve_timeline_periods(book, snapshot, changes):
+    """Translate summary edits to the recognized timeline inputs in a copy.
+
+    Summary cells and their mirrors remain calculated. Unsupported formulas fail
+    closed rather than silently fixing a date over the original calculation.
+    """
+    from local_edesk.timeline_dates import normalized_changes
+    requested = [(f, v) for f, v in changes if f.get('dateMode') == 'summary-adjusted']
+    if not requested:
+        return changes
+    mirrors = {(m['sheet'], m['cell']) for f, _ in requested for m in f.get('dateMirrors', [])}
+    direct = [(f, v) for f, v in changes if not f.get('dateMode') == 'summary-adjusted'
+              and (f['sheet'], f['cell']) not in mirrors]
+    payload = []
+    targets = set()
+    fields = list(snapshot['fields'])
+    for field, new in requested:
+        formula = original_formula(field.get('sourceFormula') or '')
+        operation = 'MINIFS' if field['endpoint'] == 'start' else 'MAXIFS'
+        if not re.fullmatch(r'=\s*' + operation + r'\(DetalhesProjeto\[Data\],DetalhesProjeto\[Etapa\],\$?F\$?([3-7])\)', formula, re.I):
+            raise ValueError('A origem da data da etapa nao foi reconhecida. Nenhuma data sera fixada no resumo.')
+        sheet = book.Worksheets(field['sheet'])
+        candidates = [f for f in fields if f.get('timeline') and f['kind'] == 'date'
+                      and f['sheet'] == field['sheet']
+                      and str(sheet.Range('F' + f['cell'][1:]).Value2 or '').strip() == field['stagePeriod']
+                      and f.get('value')]
+        if not candidates:
+            raise ValueError('A etapa nao possui datas reconhecidas na Linha do Tempo.')
+        boundary = (min if field['endpoint'] == 'start' else max)(f['value'] for f in candidates)
+        matching = [f for f in candidates if f['value'] == boundary]
+        target = (min if field['endpoint'] == 'start' else max)(matching, key=lambda f: int(f['cell'][1:]))
+        if not target.get('timelineDateEditable'):
+            raise ValueError('A formula da data da etapa nao possui uma entrada editavel reconhecida.')
+        key = target['sheet'], target['cell']
+        if key in targets:
+            raise ValueError('Inicio e fim usam a mesma data de origem. Ajuste uma data por vez.')
+        targets.add(key)
+        payload.append(dict(sheet=target['sheet'], cell=target['cell'], before=target['value'], value=new))
+    # Include seed fields referenced outside the timeline table.
+    known = {(f['sheet'], f['cell']) for f in fields}
+    for field in list(fields):
+        source = (field.get('dateDriver') or {}).get('sourceField')
+        if source and (source['sheet'], source['cell']) not in known:
+            fields.append(source)
+            known.add((source['sheet'], source['cell']))
+    drivers = {(f.get('dateDriver') or {}).get('cell') for f in fields if (f['sheet'], f['cell']) in targets}
+    if any(f['cell'] in drivers and f['sheet'] == requested[0][0]['sheet'] for f, _ in direct):
+        raise ValueError('A data e os dias da mesma transicao foram alterados juntos.')
+    from local_edesk.project_documents import restore_summary_formulas
+    restore_summary_formulas(book)
+    resolved = normalized_changes(book, dict(fields=fields, tasks=[]), payload)
+    return direct + resolved
+
+
+def verify_requested_periods(book, requested, date_value):
+    for field, new in requested:
+        if field.get('dateMode') != 'summary-adjusted':
+            continue
+        for target in [field] + field.get('dateMirrors', []):
+            actual = date_value(book.Worksheets(target['sheet']).Range(target['cell']), 'date')
+            if actual != new:
+                raise ValueError('O Excel nao confirmou a data da etapa e seus resumos. O original foi preservado.')

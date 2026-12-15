@@ -46,11 +46,14 @@ def package(complete=False, output_dir=None):
             source = Path(distribution.locate_file(item)).resolve()
             if source.is_relative_to(SITE.resolve()):
                 add(source, 'python/Lib/site-packages/' + source.relative_to(SITE.resolve()).as_posix())
-    for name in ['local_edesk/diagnostics.py', 'local_edesk/files_server.py', 'local_edesk/local_files.py', 'local_edesk/authentication.py', 'local_edesk/excel_mirror.py', 'local_edesk/excel_editor.py', 'local_edesk/stage_dates.py', 'local_edesk/implantation_update.py', 'local_edesk/timeline_dates.py', 'local_edesk/project_documents.py', 'local_edesk/plan_rows.py', 'local_edesk/activity_report.py', 'local_edesk/templates/relatorio-consultoria.docx', 'local_edesk/consultoria_rows.py', 'local_edesk/project_archive.py', 'local_edesk/backup_policy.py', 'edesk_bot/excel_preview.py',
+    for name in ['local_edesk/account_authorization.py', 'cloud_run/account_policy.py', 'cloud_run/admin_routes.py', 'local_edesk/diagnostics.py', 'local_edesk/files_server.py', 'local_edesk/local_files.py', 'local_edesk/authentication.py', 'local_edesk/excel_mirror.py', 'local_edesk/excel_editor.py', 'local_edesk/stage_dates.py', 'local_edesk/implantation_update.py', 'local_edesk/timeline_dates.py', 'local_edesk/project_documents.py', 'local_edesk/plan_rows.py', 'local_edesk/activity_report.py', 'local_edesk/templates/relatorio-consultoria.docx', 'local_edesk/consultoria_rows.py', 'local_edesk/project_archive.py', 'local_edesk/backup_policy.py', 'edesk_bot/excel_preview.py',
                  'scripts/start_local_files.ps1', 'scripts/stop_local_files.ps1', 'scripts/migrate_integration_data.py']:
         add(ROOT / name, name)
     if complete:
+        add(ROOT / 'local_edesk/request_browser.py', 'local_edesk/request_browser.py')
         add(ROOT / 'edesk_bot/edesk_adv.py', 'edesk_bot/edesk_adv.py')
+        add(ROOT / 'edesk_bot/edesk_finalizar.py', 'edesk_bot/edesk_finalizar.py')
+        add(ROOT / 'edesk_bot/edesk_mensal.py', 'edesk_bot/edesk_mensal.py')
         for name in ['local_edesk/sharepoint_browser.py', 'local_edesk/beta_voice.py','scripts/setup_beta_voice.ps1','local_edesk/server.py', 'local_edesk/central.py', 'local_edesk/journal.py',
                      'cloud_run/main.py', 'edesk_bot/config.py', 'edesk_bot/send_progress.py', 'edesk_bot/work_selection.py', 'edesk_bot/operation_log.py',
                      'edesk_bot/edesk_horas.py', 'edesk_bot/hour_receipt.py', 'edesk_bot/edesk_conferencia.py', 'edesk_bot/phase_audit.py', 'edesk_bot/edesk_recebidos.py', 'edesk_bot/comment_percentage.py', 'edesk_bot/comment_work_percentages.py', 'edesk_bot/comment_list_layout.py', 'local_edesk/comment_batch_browser.py', 'edesk_bot/phase_confirmation.py', 'edesk_bot/edesk_comentario.py', 'edesk_bot/edesk_percentual.py', 'edesk_bot/edesk_fases.py',

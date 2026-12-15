@@ -7,14 +7,7 @@ void main() {
   test('every selectable theme survives a fresh application controller',
       () async {
     String? storage;
-    for (final theme in [
-      AppVisualTheme.light,
-      AppVisualTheme.dark,
-      AppVisualTheme.intermediate,
-      AppVisualTheme.black,
-      AppVisualTheme.petroleum,
-      AppVisualTheme.ocean
-    ]) {
+    for (final theme in AppVisualTheme.values) {
       final first = AppAppearance(
           readPreference: () async => storage,
           writePreference: (value) async {

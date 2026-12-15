@@ -10,10 +10,12 @@ class AppMetricCard extends StatelessWidget {
       required this.label,
       required this.value,
       this.description,
+      this.labelMaxLines = 1,
       this.accent,
       this.emphasizeValue = false,
       this.compact = false,
       this.onTap});
+  final int labelMaxLines;
   final bool emphasizeValue;
   final bool compact;
   final IconData icon;
@@ -56,7 +58,7 @@ class AppMetricCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                       Text(label,
-                          maxLines: 1,
+                          maxLines: labelMaxLines,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               color: AppPalette.secondary,
@@ -146,11 +148,17 @@ class AppSuggestionsBanner extends StatelessWidget {
         final title = Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.lightbulb_outline, color: AppPalette.accent, size: 32),
           const SizedBox(width: 12),
-          Text('Sugestões de melhoria',
-              style: TextStyle(
-                  color: AppPalette.text,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700)),
+          SizedBox(
+              width: box.maxWidth >= 1100
+                  ? 240
+                  : (box.maxWidth - 80).clamp(0.0, double.infinity),
+              child: Text('Boas práticas de organização',
+                  maxLines: 2,
+                  softWrap: true,
+                  style: TextStyle(
+                      color: AppPalette.text,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700))),
         ]);
         final entries = items
             .map((item) => Row(children: [

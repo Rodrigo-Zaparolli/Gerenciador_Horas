@@ -11,6 +11,7 @@ import '../../data/services/received_work_store.dart';
 import '../../domain/models/project_model.dart';
 import '../../domain/models/work_format_model.dart';
 import 'received_work.dart';
+import 'monthly_work_dialog.dart';
 import 'received_work_comparison.dart';
 import 'work_audit.dart';
 import 'project_import_layout.dart';
@@ -415,6 +416,13 @@ class _ReceivedWorkDialogState extends State<ReceivedWorkDialog> {
                   allowed: () => _sameOwner,
                   check: () => EdeskIntegrationApi.call('/healthz',
                       authenticated: false)),
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                onPressed: _busy ? null : () async {
+                  final created = await MonthlyWorkDialog.show(context, _requestId.text.trim());
+                  if (created == true && context.mounted) Navigator.pop(context);
+                },
+                icon: const Icon(Icons.add_business_outlined),
+                label: const Text('Criar trabalho mensal'))),
               ProjectImportQuery(
                   controller: _requestId,
                   onSearch: _searchById,

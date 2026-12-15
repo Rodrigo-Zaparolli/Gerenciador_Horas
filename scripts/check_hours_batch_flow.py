@@ -66,12 +66,15 @@ with tempfile.TemporaryDirectory(prefix='hours-batch-', dir=ROOT / 'build') as t
                         page = hours.preparar_tela_hora(page, context, '226144', '6', reference)
                         assert hours.eh_trabalho_retroativo(page.url)
                         assert hours.extrair_dados_url(page.url)['id_trabalho'] == '6'
-                        assert page.locator('#cph1_txtDatTem').is_visible()
+                        assert page.locator('#cph1_txtDatTem').is_visible(), (popup, returned_to, index, page.url)
                         saved.append(index)
                         if index == 2:
                             break
                         if returned_to == 'request':
                             page.evaluate('(url)=>setTimeout(()=>location.assign(url),30)', request_url)
+                            # Begin the next simulated hour after the previous navigation commits.
+                            # Otherwise the fixture can inspect the outgoing DOM mid-navigation.
+                            page.wait_for_url(request_url, wait_until='domcontentloaded')
                         elif returned_to == 'work':
                             page.goto(work_url)
                         elif returned_to == 'closed':

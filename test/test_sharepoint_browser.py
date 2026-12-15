@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ['EDESK_LOCAL_MODE'] = 'true'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 from local_edesk.sharepoint_browser import valid_link
 from cloud_run import main
 

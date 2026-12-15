@@ -47,3 +47,37 @@ def save_session_cookies(context):
         temporary.replace(path)
     except Exception:
         pass  # Session caching cannot change delivery confirmation.
+
+
+class AuthenticationSessionError(RuntimeError):
+    """Public diagnostic without authentication URLs, cookies or tokens."""
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def check_authentication_page(page, recovered=False):
+    """Recover one rejected Promob session, only before any business action."""
+    from urllib.parse import urlsplit
+    import re
+    if page.is_closed():
+        raise AuthenticationSessionError('auth_window_closed',
+            'A janela de autenticacao foi fechada. A consulta foi interrompida; tente novamente.')
+    host = (urlsplit(page.url).hostname or '').lower()
+    if host not in {'promobid.promob.com', 'identity.promob.com'}:
+        return recovered
+    rejected = page.evaluate("""() => {
+      const text = document.body?.innerText || '';
+      return /ID4028|ID1014|EncryptedTokenDecryptionFailedException/.test(text);
+    }""")
+    if rejected is not True:
+        return recovered
+    if recovered:
+        raise AuthenticationSessionError('auth_session_rejected',
+            'O Promob ID rejeitou novamente a autenticacao. Entre no E-Desk e tente a consulta outra vez.')
+    # Clear only this automation profile's Promob identity cookies. Other sites,
+    # Firebase login, project links and delivery receipts are not touched.
+    page.context.clear_cookies(domain=re.compile(r'^(?:\.)?(?:promobid\.promob\.com|identity\.promob\.com)$', re.I))
+    save_session_cookies(page.context)
+    page.goto(EDESK_URL, wait_until='domcontentloaded', timeout=60000)
+    return True

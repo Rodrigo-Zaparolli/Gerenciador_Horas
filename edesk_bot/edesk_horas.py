@@ -19,7 +19,7 @@ from operation_log import emit_log, log_ignored_exception
 from hour_receipt import read_hours, deliver_hours, GRID_DIAGNOSTIC_SCRIPT
 from work_selection import resolve_work_selection
 
-from config import restore_session_cookies, save_session_cookies
+from config import restore_session_cookies, save_session_cookies, check_authentication_page
 from config import (
     PROFILE_DIR,
     SCREENSHOTS_DIR,
@@ -654,7 +654,13 @@ def aguardar_login(page, credenciais=None, timeout_segundos=300):
     tentativa_automatica = False
     ultimo_url = ""
 
+    sessao_recuperada = False
+
     while True:
+        recuperada = check_authentication_page(page, sessao_recuperada)
+        if recuperada and not sessao_recuperada:
+            tentativa_automatica = False
+        sessao_recuperada = recuperada
         if time.time() - inicio > timeout_segundos:
             raise RuntimeError("Tempo limite de autenticação excedido.")
 
@@ -1589,11 +1595,28 @@ def acrescentar_trabalho_realizado(anterior, atual, data, descritivo, retry=Fals
             "Envio interrompido para preservar o trabalho realizado."
         )
     existente = atual or anterior
+    if not str(descritivo or "").strip():
+        return existente
     addition = f"{data}: - {descritivo}"
     if retry and ('\n' + addition + '\n') in ('\n' + existente.replace('\r\n', '\n') + '\n'):
         return existente
     separador = "" if not existente or existente.endswith(("\n", "\r")) else "\n"
     return existente + separador + addition
+
+
+def aguardar_formulario_horas(page):
+    """Wait for WebForms updates before reading or filling replaced controls."""
+    page.wait_for_function("""() => {
+        const manager = window.Sys?.WebForms?.PageRequestManager?.getInstance?.();
+        const fields = ['cph1_txtDatTem', 'cph1_txtHorIni', 'cph1_txtHorFin',
+                        'cph1_ddlTipReg', 'cph1_txtRea'];
+        return document.readyState !== 'loading' &&
+            !manager?.get_isInAsyncPostBack?.() &&
+            fields.every(id => {
+                const field = document.getElementById(id);
+                return field && !field.disabled && field.getClientRects().length > 0;
+            });
+    }""", timeout=30000)
 
 
 def salvar_hora(page, hora, indice_hora, total_horas):
@@ -1670,11 +1693,6 @@ def salvar_hora(page, hora, indice_hora, total_horas):
             f"A HORA {indice_hora} não possui horário de fim."
         )
 
-    if not descritivo:
-        raise RuntimeError(
-            f"A HORA {indice_hora} não possui descritivo."
-        )
-
     tipo = str(hora.get("tipo", "0") or "0").strip()
     tipos_por_nome = {
         "interno": "0",
@@ -1745,6 +1763,7 @@ def salvar_hora(page, hora, indice_hora, total_horas):
     log("PREENCHENDO CAMPOS DA HORA...")
 
     # Guarda o histórico antes de qualquer postback do formulário.
+    aguardar_formulario_horas(page)
     trabalho_realizado_anterior = campo_rea.input_value()
 
     log(f"Preenchendo DATA: {data}")
@@ -1777,7 +1796,7 @@ def salvar_hora(page, hora, indice_hora, total_horas):
 
     # Pequena espera apenas para permitir que eventual AJAX/postback
     # da seleção termine.
-    page.wait_for_timeout(500)
+    aguardar_formulario_horas(page)
 
     # ============================================================
     # 6. RECUPERA OS CAMPOS NOVAMENTE

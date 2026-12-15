@@ -150,6 +150,7 @@ class ProjectModel {
   List<Map<String, dynamic>> checklist;
   String? excelLink;
   String? folderPath;
+  String? edeskRequestUrl;
 
   ProjectModel({
     required this.id,
@@ -168,6 +169,7 @@ class ProjectModel {
     this.checklist = const [],
     this.excelLink,
     this.folderPath,
+    this.edeskRequestUrl,
     this.email,
   });
 
@@ -189,6 +191,7 @@ class ProjectModel {
       'checklist': checklist,
       'excelLink': excelLink,
       'folderPath': folderPath,
+      'edeskRequestUrl': edeskRequestUrl,
       'email': email,
     };
   }
@@ -259,6 +262,7 @@ class ProjectModel {
       checklist: parsedChecklist,
       excelLink: json['excelLink']?.toString(),
       folderPath: json['folderPath']?.toString(),
+      edeskRequestUrl: json['edeskRequestUrl']?.toString(),
       email: json['email']?.toString(),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'features/admin/account_access_controller.dart';
 import 'data/services/account_theme_service.dart';
+import 'data/services/hours_delivery_account.dart';
 import 'package:flutter/material.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 
@@ -20,6 +22,8 @@ Future<void> _startApp() async {
     );
 
     AccountThemeService.start();
+    HoursDeliveryAccount.start();
+    AccountAccessController.instance.start();
     await initializePlatform();
 
     runApp(const GerenciadorHorasApp());

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ['EDESK_LOCAL_MODE'] = 'true'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 from cloud_run.main import app
 
 HEADERS = {'Origin': 'https://gerenciador-horas.web.app', 'Authorization': 'Bearer fake-token'}

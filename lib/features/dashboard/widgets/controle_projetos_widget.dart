@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 class ControleProjetosWidget extends StatefulWidget {
+  final String searchQuery;
+  final ValueChanged<String>? onSearchChanged;
   final bool agrupar;
   final bool ordenarPrioridade;
   final bool somenteAtivos;
@@ -45,6 +47,8 @@ class ControleProjetosWidget extends StatefulWidget {
 
   const ControleProjetosWidget({
     super.key,
+    this.searchQuery = '',
+    this.onSearchChanged,
     required this.agrupar,
     required this.ordenarPrioridade,
     required this.somenteAtivos,
@@ -81,6 +85,7 @@ class ControleProjetosWidget extends StatefulWidget {
 }
 
 class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
+  late final TextEditingController _searchController;
   late Timer _timer;
   late DateTime _now;
 
@@ -98,6 +103,7 @@ class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
   void initState() {
     super.initState();
 
+    _searchController = TextEditingController(text: widget.searchQuery);
     _now = DateTime.now();
     _tipoServicoLocal = widget.tipoServicoSelecionado;
 
@@ -123,6 +129,12 @@ class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
   @override
   void didUpdateWidget(covariant ControleProjetosWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_searchController.text != widget.searchQuery) {
+      _searchController.value = TextEditingValue(
+          text: widget.searchQuery,
+          selection:
+              TextSelection.collapsed(offset: widget.searchQuery.length));
+    }
 
     if (widget.tipoServicoSelecionado != _tipoServicoLocal) {
       _tipoServicoLocal = widget.tipoServicoSelecionado;
@@ -132,6 +144,7 @@ class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
   @override
   void dispose() {
     _timer.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -430,6 +443,8 @@ class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
 // ==============================================================
 
   void _limparFiltros() {
+    _searchController.clear();
+    widget.onSearchChanged?.call('');
     setState(() => _tipoServicoLocal = 'Todos os Serviços');
     if (widget.onReset != null) {
       widget.onReset!();
@@ -487,6 +502,41 @@ class _ControleProjetosWidgetState extends State<ControleProjetosWidget> {
                     fontSize: 14,
                     fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
+            if (widget.onSearchChanged != null) ...[
+              SizedBox(
+                  height: 34,
+                  child: TextField(
+                    key: const ValueKey('project-filter-search'),
+                    controller: _searchController,
+                    onChanged: (value) {
+                      widget.onSearchChanged!(value);
+                      setState(() {});
+                    },
+                    style: TextStyle(fontSize: 12, color: _textPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'ID, cliente ou trabalho...',
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpar pesquisa',
+                              icon: const Icon(Icons.close, size: 16),
+                              onPressed: () {
+                                _searchController.clear();
+                                widget.onSearchChanged!('');
+                                setState(() {});
+                              }),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      filled: true,
+                      fillColor: _fieldBackground,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                    ),
+                  )),
+              const SizedBox(height: 6),
+            ],
             Text('Tipo de serviço',
                 style: TextStyle(color: _textSecondary, fontSize: 11)),
             const SizedBox(height: 4),

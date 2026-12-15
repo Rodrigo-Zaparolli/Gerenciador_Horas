@@ -1,3 +1,4 @@
+import '../../shared/widgets/compact_resource_card.dart';
 import 'package:gerenciador_horas/shared/widgets/redesign_components.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
@@ -43,7 +44,7 @@ class _ChecklistFormatsScreenState extends State<ChecklistFormatsScreen> {
   bool _isImporting = false;
 
   String _searchQuery = '';
-  bool _checklistGrid = false;
+  bool _checklistGrid = true;
   bool _checklistWithItems = false;
   String _checklistOrder = 'name';
 
@@ -2207,45 +2208,20 @@ class _ChecklistFormatsScreenState extends State<ChecklistFormatsScreen> {
                 : 1;
         return Padding(
             padding: const EdgeInsets.all(16),
-            child: Wrap(spacing: 12, runSpacing: 12, children: [
+            child: Wrap(spacing: 12, runSpacing: 10, children: [
               for (final format in formats)
                 SizedBox(
                     width: (c.maxWidth - 32 - (columns - 1) * 12) / columns,
-                    child: Container(
-                        decoration: AppVisuals.panel(radius: 14),
-                        padding: const EdgeInsets.all(12),
-                        child: Row(children: [
-                          Icon(Icons.layers_outlined,
-                              color: CoresApp.destaque, size: 30),
-                          const SizedBox(width: 12),
-                          Expanded(
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                Text(format.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: CoresApp.textoPrincipal,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700)),
-                                Text(
-                                    'ID ${format.id} · ${format.items.length} etapas',
-                                    style: TextStyle(
-                                        color: CoresApp.textoSecundario,
-                                        fontSize: 11))
-                              ])),
-                          _buildRowAction(
-                              icon: Icons.edit_outlined,
-                              tooltip: 'Editar',
-                              onPressed: () =>
-                                  _openFormatDetailDialog(format: format)),
-                          _buildRowAction(
-                              icon: Icons.delete_outline,
-                              tooltip: 'Excluir',
-                              isDanger: true,
-                              onPressed: () => _confirmDelete(format)),
-                        ]))),
+                    child: CompactResourceCard(
+                        title: format.name,
+                        subtitle:
+                            'ID ${format.id} - ${format.items.length} etapas',
+                        icon: Icons.playlist_add_check,
+                        badge: '${format.items.length}',
+                        badgeLabel: 'ETAPAS',
+                        onOpen: () => _openFormatDetailDialog(format: format),
+                        onEdit: () => _openFormatDetailDialog(format: format),
+                        onDelete: () => _confirmDelete(format))),
             ]));
       });
 
@@ -2392,7 +2368,8 @@ class _ChecklistFormatsScreenState extends State<ChecklistFormatsScreen> {
                   padding: const EdgeInsets.all(
                     20,
                   ),
-                  decoration: AppVisuals.panel(prominent: true, radius: 18, waves: true),
+                  decoration: AppVisuals.panel(
+                      prominent: true, radius: 18, waves: true),
                   child: compact
                       ? Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2665,6 +2642,24 @@ class _ChecklistFormatsScreenState extends State<ChecklistFormatsScreen> {
                   ),
                 ),
 
+                const SizedBox(height: 15),
+                const AppSuggestionsBanner(items: [
+                  (
+                    Icons.format_list_numbered,
+                    'Organize as etapas',
+                    'Mantenha uma sequencia clara para cada modelo.'
+                  ),
+                  (
+                    Icons.copy_outlined,
+                    'Reutilize modelos',
+                    'Padronize checklists sem refazer o trabalho.'
+                  ),
+                  (
+                    Icons.fact_check_outlined,
+                    'Revise os checklists',
+                    'Mantenha as etapas coerentes com os processos atuais.'
+                  ),
+                ]),
                 const SizedBox(
                   height: 15,
                 ),

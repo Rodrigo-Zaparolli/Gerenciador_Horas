@@ -50,11 +50,13 @@ void main() {
     expect(data.other.first, 30);
     expect(data.activeDays, 2);
     expect(data.dailyAverage, 90);
+    expect(data.billedDailyAverage, 45);
   });
   test('empty leap-year month has correct day count and safe averages', () {
     final data = MonthlyPerformanceData(DateTime(2024, 2), []);
     expect(data.charged.length, 29);
     expect(data.dailyAverage, 0);
+    expect(data.billedDailyAverage, 0);
   });
   testWidgets(
       'annual month selection updates daily totals without growing the card',
@@ -77,7 +79,7 @@ void main() {
           )),
         )));
     await tester.pumpAndSettle();
-    final height = tester.getSize(find.byType(MonthlyPerformance)).height;
+    final height = tester.getSize(find.byType(AnnualPerformanceChart)).height;
     await tester.tap(find.byKey(const ValueKey('annual-month-1')));
     await tester.pumpAndSettle();
     expect(find.text('Janeiro ${now.year}'), findsOneWidget);
@@ -87,7 +89,7 @@ void main() {
             widget.data == '01:30' &&
             widget.style?.fontSize == 23),
         findsNWidgets(2));
-    expect(tester.getSize(find.byType(MonthlyPerformance)).height, height);
+    expect(tester.getSize(find.byType(AnnualPerformanceChart)).height, height);
     expect(tester.takeException(), isNull);
   });
   testWidgets(

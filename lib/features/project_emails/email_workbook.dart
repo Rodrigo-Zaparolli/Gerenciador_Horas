@@ -322,11 +322,6 @@ EmailWorkbookData parseEmailWorkbookRows(List<List<String>> rows, {bool professi
     }
   }
   if (professionalInternal) {
-    String cell(int row, int column) {
-      if (rows.length < row || rows[row - 1].length < column) return '';
-      final value = rows[row - 1][column - 1].trim();
-      return _placeholder(value) ? '' : value;
-    }
     // This model has an explicit cell contract; never substitute a nearby label.
     fields.addAll({
       'sistema': labeledCell(27, ['Nome do sistema'], 3, labelColumn:1),

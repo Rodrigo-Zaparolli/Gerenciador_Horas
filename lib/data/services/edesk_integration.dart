@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../features/admin/account_access_controller.dart';
+import '../../features/admin/usage_recorder.dart';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +34,28 @@ class EdeskIntegrationApi {
       bool authenticated = true,
       Duration timeout = const Duration(seconds: 12),
       String? baseUrl}) async {
+    final access = AccountAccessController.instance;
+    if (authenticated && path.startsWith('/api/edesk/')) {
+      final sending = body?['enviar'] == true;
+      if (!access.allows('edesk', write: sending))
+        throw StateError('Operação E-Desk não liberada para sua conta.');
+      final action = path.split('/').last;
+      final module = {
+        'open-request': 'projects',
+        'horas': 'hours',
+        'comentarios': 'comments',
+        'percentual': 'comments',
+        'fases': 'projects',
+        'adv': 'requests',
+        'finalizar': 'projects',
+        'mensal': 'projects',
+        'ns-interno': 'requests'
+      }[action];
+      if (module != null && !access.allows(module, write: sending))
+        throw StateError('Módulo sem permissão para esta operação.');
+      if (module != null)
+        unawaited(UsageRecorder.instance.record(module, 'edesk_' + action));
+    }
     body = edeskCreationBody(path, body);
     final resolvedUrl = baseUrl ?? await urlProvider();
     final host = Uri.parse(resolvedUrl).host;
@@ -59,7 +83,15 @@ class EdeskIntegrationApi {
               ? client.get(uri, headers: headers)
               : client.post(uri, headers: headers, body: jsonEncode(body)))
           .timeout(timeout);
-      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      dynamic data;
+      try {
+        data = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        throw StateError(
+            'A integração retornou uma resposta inválida (HTTP ${response.statusCode}). '
+            'O resultado não foi confirmado. Atualize e reinicie a integração local; '
+            'confira o E-Desk antes de repetir um envio.');
+      }
       if (data is! Map<String, dynamic>) {
         throw StateError('Resposta inválida da integração.');
       }

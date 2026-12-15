@@ -1,7 +1,12 @@
 {
   "changes": [
-    "ADV: confirma Sim depois de Salvar e verifica o trabalho criado no E-Desk.",
-    "A automação para quando a confirmação não aparece ou é ambígua, sem repetir Salvar.",
-    "Requer atualizar e reiniciar a integração local v74. Mantém os demais recursos."
+    "Central de Alertas usa os mesmos vencimentos da Central de Prazos, incluindo os proximos sete dias e sem confundir inicio com vencimento.",
+    "Solicitacoes: cabecalhos com largura propria e rolagem horizontal para evitar sobreposicao.",
+    "Planilha: horarios auxiliares de inicio e duracao ocultos em Informacoes de entrada, preservando os valores do arquivo.",
+    "Projetos Finalizados: 20 projetos por pagina por padrao, com opcao de 15.",
+    "Metricas: painel compacto Ritmo de cobranca com media diaria, horas por dia para atingir a meta e ajuste dos dias disponiveis.",
+    "Projetos: pesquisa movida para o painel de filtros, liberando espaco no cabecalho e preservando o perfil.",
+    "Cabecalho: mostra a versao em uso V02. Solicitacoes exibe o texto completo Vencem em 7 dias.",
+    "Checklist, Orientacoes e Cadastro de Trabalhos usam cartoes compactos e a secao Boas praticas de organizacao."
   ]
 }

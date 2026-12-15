@@ -33,7 +33,10 @@ Future<void> main() async {
   UserCache()
     ..carregado = true
     ..userName = 'Consultor de teste';
-  AppAppearance.instance.value = AppVisualTheme.ocean;
+  final preference = Uri.base.queryParameters['theme'];
+  AppAppearance.instance.value = AppVisualTheme.values.firstWhere(
+      (theme) => theme.preference == preference,
+      orElse: () => AppVisualTheme.ocean);
   runApp(const Preview());
 }
 

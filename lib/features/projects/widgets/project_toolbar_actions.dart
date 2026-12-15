@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../reminders/personal_reminders.dart';
 
-enum _ProjectAction { received, audit, internalNs, documentation }
+enum _ProjectAction { received, audit, internalNs, documentation, notice }
 
 class ProjectToolbarActions extends StatelessWidget {
   const ProjectToolbarActions(
@@ -10,9 +10,10 @@ class ProjectToolbarActions extends StatelessWidget {
       required this.onReceived,
       required this.onAudit,
       required this.onInternalNs,
-      this.onDocumentation});
+      this.onDocumentation, this.onNotice});
   final VoidCallback onQueue, onReceived, onAudit, onInternalNs;
   final VoidCallback? onDocumentation;
+  final VoidCallback? onNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -86,9 +87,14 @@ class ProjectToolbarActions extends StatelessWidget {
                 onInternalNs();
               case _ProjectAction.documentation:
                 onDocumentation?.call();
+              case _ProjectAction.notice:
+                onNotice?.call();
             }
           },
           itemBuilder: (_) => [
+            if (onNotice != null)
+              item(_ProjectAction.notice, Icons.campaign_outlined,
+                  'Comunicado em lote', 'Férias individuais e coletivas por projeto'),
             section('CONSULTAS E CONFERÊNCIA'),
             item(
                 _ProjectAction.received,

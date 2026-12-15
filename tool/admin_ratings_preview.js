@@ -1,0 +1,43 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const labels = {overall:'Satisfação geral',ease:'Facilidade de uso',design:'Design e aparência',performance:'Desempenho',features:'Funcionalidades',stability:'Estabilidade',trust:'Confiança no sistema'};
+const classifications = ['Não avaliado','Muito insatisfeito','Insatisfeito','Regular','Muito bom','Excelente'];
+const fixedToday = new Date('2026-12-02T18:00:00-03:00');
+const scores = (...values) => Object.fromEntries(Object.keys(labels).map((k,i)=>[k,values[i]]));
+let ratings = [
+ {uid:'demo-a',name:'Consultor de demonstração A',email:'consultor.a@example.invalid',scores:scores(5,5,5,4,5,4,5),comment:'A organização dos projetos facilitou minha rotina. A leitura das planilhas ainda pode melhorar.',date:'2026-12-02',version:'demo-2.0',revision:2},
+ {uid:'demo-b',name:'Consultora de demonstração B',email:'consultora.b@example.invalid',scores:scores(4,4,5,3,4,4,4),comment:'Gostei da visualização de horas e dos filtros por projeto.',date:'2026-12-01',version:'demo-2.0',revision:1},
+ {uid:'demo-c',name:'Consultor de demonstração C',email:'consultor.c@example.invalid',scores:scores(4,4,4,4,5,4,4),comment:'Seria útil deixar os avisos de gravação mais visíveis.',date:'2026-11-26',version:'demo-1.9',revision:1},
+ {uid:'demo-d',name:'Consultora de demonstração D',email:'consultora.d@example.invalid',scores:scores(3,4,4,2,4,3,3),comment:'Algumas operações de planilha demoram. O restante ajuda bastante.',date:'2026-11-15',version:'demo-1.9',revision:1},
+];
+const history = Object.fromEntries(ratings.map(r=>[r.uid,[structuredClone(r)]]));
+history['demo-a'].unshift({...structuredClone(ratings[0]),scores:scores(4,4,4,3,4,4,4),revision:1,date:'2026-11-20',version:'demo-1.9',comment:'Primeira avaliação de demonstração.'});
+let filter={days:0,score:0,version:''}, draft={}, toastTimer;
+const escapeHtml = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dateLabel = date => date.split('-').reverse().join('/');
+const average = (items,key) => items.length ? items.reduce((sum,r)=>sum+r.scores[key],0)/items.length : null;
+const number = n => n === null ? 'Não avaliado' : n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+function selected(){return ratings.filter(r=>(!filter.score||r.scores.overall===filter.score)&&(!filter.version||r.version===filter.version)&&(!filter.days||(fixedToday-new Date(r.date+'T12:00:00-03:00'))/86400000<=filter.days));}
+function stat(label,value,detail,icon,accent){return `<article class="stat" style="--accent:${accent}"><span class="stat-icon">${icon}</span><div><div class="stat-label">${label}</div><div class="value">${value}</div><small>${detail}</small></div></article>`;}
+function render(){
+ const items=selected(),mean=average(items,'overall');
+ $('stats').innerHTML=stat('Satisfação geral',mean===null?'—':number(mean)+' <small>/ 5</small>','Somente respostas atuais','☆','var(--amber)')+stat('Usuários que avaliaram',items.length,'No recorte selecionado','♙','var(--cyan)')+stat('Participação no recorte',number(items.length/6*100)+'%','Entre 6 usuários demonstrativos','✓','var(--green)')+stat('Ainda não avaliaram',6-ratings.length,'Não entram nas médias','◷','var(--muted)');
+ $('dimensions').innerHTML=Object.entries(labels).map(([key,label])=>`<div class="criterion-line"><span>${label}</span><div class="bar"><span style="width:${(average(items,key)||0)*20}%"></span></div><strong>${mean===null?'—':number(average(items,key))}</strong></div>`).join('');
+ $('distribution').innerHTML=[5,4,3,2,1].map(n=>{const count=items.filter(r=>r.scores.overall===n).length;return `<div class="distribution-line"><span class="stars">${n} ★</span><div class="bar"><span style="width:${items.length?count/items.length*100:0}%;background:var(--amber)"></span></div><strong>${count}</strong></div>`}).join('');
+ $('count').textContent=items.length+' respostas';
+ $('responses').innerHTML=items.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<tr><td><div class="person"><span class="avatar">${r.uid==='me'?'EU':r.name.includes('Consultora')?'CA':'CO'}</span><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.email)}</small></div></div></td><td><span class="score">★ ${r.scores.overall} / 5</span><div class="muted small">${classifications[r.scores.overall]}</div></td><td class="comment-cell">${escapeHtml(r.comment||'Sem comentário')}</td><td>${dateLabel(r.date)}</td><td><span class="tag">${escapeHtml(r.version)}</span></td><td><button class="history-button" data-history="${r.uid}">Ver histórico ↗</button></td></tr>`).join('');
+ $('empty').hidden=items.length>0;
+ $('evaluate').textContent=ratings.some(r=>r.uid==='me')?'☆ Atualizar minha avaliação':'☆ Avaliar o sistema';
+ document.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>showHistory(b.dataset.history));
+}
+function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
+function renderStars(){ $('rating-criteria').innerHTML=Object.entries(labels).map(([key,label])=>`<div class="rating-row"><span>${label}</span><div class="star-buttons" role="group" aria-label="${label}">${[1,2,3,4,5].map(n=>`<button type="button" class="${n<=(draft[key]||0)?'chosen':''}" aria-label="${label}: ${n} de 5" aria-pressed="${draft[key]===n}" data-criterion="${key}" data-value="${n}">${n<=(draft[key]||0)?'★':'☆'}</button>`).join('')}</div></div>`).join('');document.querySelectorAll('[data-criterion]').forEach(b=>b.onclick=()=>{draft[b.dataset.criterion]=Number(b.dataset.value);renderStars();document.querySelector(`[data-criterion="${b.dataset.criterion}"][data-value="${b.dataset.value}"]`).focus();}); }
+$('evaluate').onclick=()=>{const own=ratings.find(r=>r.uid==='me');draft={...(own?.scores||{})};$('comment').value=own?.comment||'';$('form-error').textContent='';$('save-rating').textContent=own?'Atualizar avaliação':'Salvar avaliação';renderStars();$('rating-dialog').showModal();};
+$('rating-form').onsubmit=e=>{e.preventDefault();if(Object.keys(draft).length!==7){$('form-error').textContent='Avalie os sete critérios antes de salvar.';return;}const previous=ratings.find(r=>r.uid==='me');const record={uid:'me',name:'Você · usuário de demonstração',email:'voce@example.invalid',scores:{...draft},comment:$('comment').value.trim(),date:'2026-12-02',version:'demo-2.0',revision:(previous?.revision||0)+1};ratings=ratings.filter(r=>r.uid!=='me').concat(record);(history.me??=[]).push(structuredClone(record));$('rating-dialog').close();render();toast('Avaliação salva somente nesta prévia. Você pode atualizá-la.');};
+function showHistory(uid){const current=ratings.find(r=>r.uid===uid),entries=history[uid]||[];$('history-title').textContent=current.name;const points=entries.map((r,i)=>`${entries.length===1?250:20+i*460/(entries.length-1)},${115-(r.scores.overall-1)*25}`).join(' ');$('history-body').innerHTML=`<p class="muted">Evolução individual · cada ponto é uma revisão real desta demonstração.</p><svg class="trend" viewBox="0 0 500 140" role="img" aria-label="Gráfico das notas gerais de ${entries.length} revisões">${[1,2,3,4,5].map(n=>`<line x1="20" y1="${115-(n-1)*25}" x2="480" y2="${115-(n-1)*25}"/>`).join('')}<polyline points="${points}"/>${points.split(' ').map(p=>`<circle cx="${p.split(',')[0]}" cy="${p.split(',')[1]}" r="5"/>`).join('')}</svg><p class="muted small">Notas de 1 a 5 · revisões da mais antiga para a mais recente.</p>${entries.slice().reverse().map(r=>`<article class="history-item"><strong>Revisão ${r.revision} <span class="score">· ★ ${r.scores.overall} / 5</span></strong><div class="history-meta">${dateLabel(r.date)} · ${escapeHtml(r.version)} · ${classifications[r.scores.overall]}</div><p>${Object.entries(labels).map(([key,label])=>`${label}: <b>${r.scores[key]}</b>`).join(' · ')}</p><p>${escapeHtml(r.comment||'Sem comentário')}</p></article>`).join('')}`;$('history-dialog').showModal();}
+$('apply').onclick=()=>{filter={days:Number($('period').value),score:Number($('score').value),version:$('version').value};render();toast('Filtros aplicados.');};
+$('clear').onclick=()=>{filter={days:0,score:0,version:''};$('period').value='0';$('score').value='0';$('version').value='';render();};
+$('theme').onchange=()=>document.body.dataset.theme=$('theme').value;
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
+render();

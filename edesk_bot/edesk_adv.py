@@ -56,11 +56,17 @@ def existing_work(page, subject):
         page.wait_for_function("() => document.readyState!=='loading'&&!window.Sys?.WebForms?.PageRequestManager?.getInstance?.()?.get_isInAsyncPostBack?.()")
         if control(page, 'Atendente').input_value().strip():
             raise RuntimeError('O filtro de atendente permaneceu ativo. Nada foi salvo.')
-    locate = page.get_by_role('button', name=re.compile(r'^Localizar$', re.I))
-    if locate.count() != 1:
-        raise RuntimeError('O filtro de trabalhos não foi reconhecido. Nada foi salvo.')
+    # Reuse the tested ASP.NET action resolver without changing the monthly
+    # workflow. The import is lazy: monthly validation imports this module.
+    if __package__:
+        from .edesk_mensal import action_control
+    else:
+        from edesk_mensal import action_control
+    panel = page.locator('#cph1_rpvTrabalhos')
+    locate = action_control(page, 'Localizar',
+        panel if panel.count() == 1 and panel.is_visible() else None)
     locate.click()
-    page.wait_for_function("() => !window.Sys?.WebForms?.PageRequestManager?.getInstance?.()?.get_isInAsyncPostBack?.()")
+    page.wait_for_function("() => document.readyState!=='loading'&&!window.Sys?.WebForms?.PageRequestManager?.getInstance?.()?.get_isInAsyncPostBack?.()")
     table = page.locator('#cph1_gvwTra')
     if table.locator('a[href*="Page$"],.rgPager').count():
         raise RuntimeError('A tabela de trabalhos está paginada. Confira a duplicidade no E-Desk antes de criar.')

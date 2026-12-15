@@ -7,6 +7,7 @@ from integration_release import destination, release
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     'integration-release.json',
+    'edesk_bot/config.py',
     'scripts/integration_release.ps1',
     'local_edesk/__init__.py', 'local_edesk/authentication.py',
     'local_edesk/central.py', 'local_edesk/server.py',
@@ -15,8 +16,8 @@ FILES = (
     'edesk_bot/send_progress.py', 'scripts/stop_local_files.ps1',
     'local_edesk/zendesk_workflow.py', 'local_edesk/zendesk_routes.py',
     'edesk_bot/edesk_ns_interno.py',
-    'edesk_bot/edesk_adv.py',
-    'local_edesk/sharepoint_browser.py',
+    'edesk_bot/edesk_adv.py', 'edesk_bot/edesk_mensal.py', 'edesk_bot/edesk_finalizar.py',
+    'local_edesk/sharepoint_browser.py', 'local_edesk/request_browser.py',
     'local_edesk/beta_voice.py', 'scripts/setup_beta_voice.ps1',
     'local_edesk/diagnostics.py', 'edesk_bot/operation_log.py',
     'edesk_bot/edesk_fases.py', 'edesk_bot/phase_confirmation.py',
@@ -29,7 +30,7 @@ FILES = (
     'edesk_bot/edesk_percentual.py',
     'edesk_bot/comment_percentage.py', 'edesk_bot/comment_work_percentages.py', 'edesk_bot/comment_list_layout.py', 'local_edesk/comment_batch_browser.py',
     'scripts/stop_edesk_local.ps1',
-    'cloud_run/main.py',
+    'cloud_run/main.py', 'cloud_run/account_policy.py', 'cloud_run/admin_routes.py', 'local_edesk/account_authorization.py',
     'local_edesk/local_files.py',
     'local_edesk/files_server.py',
     'local_edesk/excel_editor.py', 'local_edesk/stage_dates.py', 'local_edesk/consultoria_rows.py',

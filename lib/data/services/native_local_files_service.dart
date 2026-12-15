@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../features/admin/account_access_controller.dart';
 import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../core/platform/native_file_transport.dart';
@@ -52,12 +53,28 @@ class NativeLocalFiles {
       String? serviceType,
       Map<String, String>? sheetNames,
       String? destination,
+      String? requestNumber,
+      String? candidate,
       String? sourceReference,
       String? excelReference,
       String? operation,
       Map<String, dynamic>? documentData,
       bool updateImplantation = false,
       List<Map<String, dynamic>>? changes}) async {
+    final access = AccountAccessController.instance;
+    final module =
+        action.startsWith('project-move') || action == 'create-folder'
+            ? 'projects'
+            : 'spreadsheets';
+    final writing = {
+      'excel-editor-write',
+      'project-move-commit',
+      'create-folder',
+      'link-candidate'
+    }.contains(action);
+    if (!access.allows(module, write: writing))
+      throw const NativeFilesException(
+          'Operacao de arquivos nao liberada para sua conta.');
     final user = FirebaseAuth.instance.currentUser;
     final token = await user?.getIdToken();
     if (token == null) {
@@ -168,6 +185,8 @@ class NativeLocalFiles {
       if (serviceType != null) 'serviceType': serviceType,
       if (sheetNames != null) 'sheetNames': sheetNames,
       if (destination != null) 'destination': destination,
+      if (requestNumber != null) 'requestNumber': requestNumber,
+      if (candidate != null) 'candidate': candidate,
       if (sourceReference != null) 'sourceReference': sourceReference,
       if (excelReference != null) 'excelReference': excelReference,
       if (operation != null) 'operation': operation,
@@ -203,6 +222,13 @@ class NativeLocalFiles {
           data['message'] == 'Ação local inválida.') {
         throw const NativeFilesException(
             'Atualize e reinicie a integração local v28 para calcular a prévia da porcentagem.');
+      }
+      if (const {'link-status', 'discover-workbooks', 'link-candidate'}
+              .contains(action) &&
+          data['message'] == 'Ação local inválida.') {
+        throw const NativeFilesException(
+            'Atualize e reinicie a integração local para verificar e vincular planilhas na pasta do projeto.',
+            code: 'update');
       }
       if (action == 'authorize' && data['message'] == 'Ação local inválida.') {
         throw const NativeFilesException(

@@ -22,8 +22,8 @@ Map<String, dynamic> edeskCreationRequest(Map<String, dynamic> data) {
 
 Map<String, dynamic>? edeskCreationBody(
     String path, Map<String, dynamic>? body) {
-  if (!const {'/api/edesk/adv', '/api/edesk/ns-interno'}.contains(path))
-    return body;
+  if (!const {'/api/edesk/adv', '/api/edesk/ns-interno', '/api/edesk/mensal'}
+      .contains(path)) return body;
   final request = body?['request'];
   if (request is! Map<String, dynamic>) {
     throw const FormatException(

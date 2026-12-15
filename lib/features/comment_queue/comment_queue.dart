@@ -14,8 +14,7 @@ class QueuedComment {
     if (!['Interno', 'Externo', 'Padrão', 'Padrão (Interno)'].contains(type)) {
       throw const FormatException('Tipo de comentário inválido.');
     }
-    if (utf8.encode(_json).length > 6 * 1024 * 1024 ||
-        utf8.encode(jsonEncode(snapshot)).length > 750000) {
+    if (utf8.encode(_json).length > 6 * 1024 * 1024) {
       throw const FormatException(
           'As imagens deste comentário excedem o tamanho da fila. Reduza os prints e tente novamente.');
     }
@@ -45,6 +44,18 @@ class QueuedComment {
   List<String> get images => (data['images'] as List).cast<String>();
   Map<String, dynamic> get snapshot =>
       Map<String, dynamic>.from(data['snapshot'] as Map);
+  /// Large editor snapshots already live in the immutable queue chunks.
+  /// Keep only searchable metadata in the history document (Firestore 1 MiB).
+  Map<String, dynamic> get historySnapshot {
+    if (utf8.encode(jsonEncode(snapshot)).length <= 750000) return snapshot;
+    return {
+      'comentario': snapshot['comentario'] ?? text,
+      'tipoComentario': snapshot['tipoComentario'] ?? type,
+      'percentualRealizado': snapshot['percentualRealizado'],
+      'projetoId': projectId,
+      'queueSnapshotId': id,
+    };
+  }
   List<Map<String, dynamic>> get percentages => validateCommentWorkPercentages(data['percentuaisTrabalhos']);
   double? get percentage => (data['percentage'] as num?)?.toDouble();
   String? get imagePayload => images.isEmpty

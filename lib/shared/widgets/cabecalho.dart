@@ -1,4 +1,11 @@
 import '../../core/theme/app_visuals.dart';
+import 'app_version_badge.dart';
+import '../../features/admin/account_access_controller.dart';
+import '../../features/admin/admin_screen.dart';
+import '../../features/admin/ratings/rating_dialog.dart';
+import '../../features/admin/feedback/feedback_panel.dart';
+import '../../features/admin/account_policy.dart';
+import '../../features/admin/monitoring/usage_privacy_dialog.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/core/theme/app_palette.dart';
 import 'dart:convert';
@@ -7,6 +14,8 @@ import '../../features/assistant/beta_controls.dart';
 import 'adaptive_header_navigation.dart';
 import 'header_edesk_credentials_dialog.dart';
 import 'header_navigation.dart';
+import 'user_account_menu.dart';
+import '../../data/services/archive_destination_store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gerenciador_horas/data/services/edesk_integration.dart';
 import 'package:gerenciador_horas/features/backup/backup_dialog.dart';
@@ -40,7 +49,7 @@ class Cabecalho extends StatefulWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(68);
+  Size get preferredSize => const Size.fromHeight(56);
 
   @override
   State<Cabecalho> createState() => _CabecalhoState();
@@ -325,262 +334,61 @@ class _CabecalhoState extends State<Cabecalho> {
   // MENU DO USUÁRIO
   // ============================================================
 
-  Future<void> _abrirMenuUsuario() async {
-    final escolha = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+  Future<void> _abrirSugestoes() async {
+    if (!adminAccessEnabled || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Sugestões e melhorias')),
+        body:
+            const Padding(padding: EdgeInsets.all(16), child: FeedbackPanel()),
       ),
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        AppAppearance.watch(context);
-        return Material(
-          color: CoresApp.superficie,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(22),
-            ),
-            side: BorderSide(
-              color: AppPalette.text.withValues(alpha: 0.08),
-            ),
-          ),
-          child: SafeArea(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  18,
-                  12,
-                  18,
-                  18,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppPalette.border,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
+    ));
+  }
 
-                    // ==================================================
-                    // USUÁRIO
-                    // ==================================================
-
-                    Row(
-                      children: [
-                        _buildProfileAvatar(size: 52),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _getUserName(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: CoresApp.textoPrincipal,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Conta conectada',
-                                style: TextStyle(
-                                  color: CoresApp.textoSecundario,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    Divider(
-                      color: CoresApp.borda,
-                      height: 1,
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    // ==================================================
-                    // CREDENCIAIS E-DESK
-                    // ==================================================
-
-                    if (kIsWeb)
-                      ListTile(
-                        leading: const Icon(Icons.link),
-                        title: const Text('Estado da integração E-Desk'),
-                        onTap: () => Navigator.of(context).pop('integration'),
-                      ),
-                    ListTile(
-                      leading: const Icon(Icons.backup_outlined),
-                      title: const Text('Backup e restauração'),
-                      onTap: () => Navigator.of(context).pop('backup'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.drive_file_move_outline),
-                      title: const Text('Pasta de projetos finalizados'),
-                      subtitle:
-                          const Text('Definir ou alterar o seu destino padrão'),
-                      onTap: () =>
-                          Navigator.of(context).pop('archive-destination'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.history),
-                      title: const Text('Histórico de envios ao E-Desk'),
-                      onTap: () => Navigator.of(context).pop('history'),
-                    ),
-                    ListTile(
-                      leading: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: Colors.blue.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.lock_outline_rounded,
-                          color: Colors.blueAccent,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        'Credenciais E-Desk',
-                        style: TextStyle(
-                          color: CoresApp.textoPrincipal,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Configurar acesso automático',
-                        style: TextStyle(
-                          color: CoresApp.textoSecundario,
-                          fontSize: 12,
-                        ),
-                      ),
-                      trailing: FutureBuilder<bool>(
-                        future: _edeskCredentials.possuiCredenciais(),
-                        builder: (context, snapshot) {
-                          AppAppearance.watch(context);
-                          if (snapshot.data == true) {
-                            return const Icon(
-                              Icons.check_circle_rounded,
-                              color: Colors.green,
-                              size: 19,
-                            );
-                          }
-
-                          return Icon(
-                            Icons.chevron_right_rounded,
-                            color: CoresApp.textoSecundario,
-                          );
-                        },
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop('edesk');
-                      },
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    // ==================================================
-                    // FOTO
-                    // ==================================================
-
-                    ListTile(
-                      leading: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: CoresApp.primaria.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.photo_camera_outlined,
-                          color: CoresApp.primaria,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        'Alterar foto de perfil',
-                        style: TextStyle(
-                          color: CoresApp.textoPrincipal,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Escolher uma nova imagem',
-                        style: TextStyle(
-                          color: CoresApp.textoSecundario,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop('foto');
-                      },
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    // ==================================================
-                    // LOGOUT
-                    // ==================================================
-
-                    ListTile(
-                      leading: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: CoresApp.erro.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.logout_rounded,
-                          color: CoresApp.erro,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        'Sair da conta',
-                        style: TextStyle(
-                          color: CoresApp.textoPrincipal,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Encerrar a sessão atual',
-                        style: TextStyle(
-                          color: CoresApp.textoSecundario,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop('logout');
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+  Future<void> _abrirMenuUsuario() async {
+    final credentials = _edeskCredentials.possuiCredenciais();
+    final user = FirebaseAuth.instance.currentUser;
+    final destination = user == null
+        ? Future<String?>.value(null)
+        : FirebaseArchiveDestinationStore().load(user.uid).then((value) =>
+            FirebaseAuth.instance.currentUser?.uid == user.uid
+                ? value?.path
+                : null);
+    final escolha = await showDialog<String>(
+      context: context,
+      barrierColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.only(top: 68),
+        child: SizedBox.expand(
+            child: UserAccountMenu(
+          name: _getUserName(),
+          email: user?.email ?? '',
+          avatar: _buildProfileAvatar(size: 64),
+          administrator: AccountAccessController.instance.administrator,
+          feedbackEnabled: adminAccessEnabled,
+          webIntegration: kIsWeb,
+          credentials: credentials,
+          archiveDestination: destination,
+        )),
+      ),
     );
 
     if (!mounted || !context.mounted) return;
 
-    if (escolha == 'archive-destination') {
+    if (escolha == 'admin') {
+      if (AccountAccessController.instance.administrator) {
+        final tab = await Navigator.of(context).push<int>(
+            MaterialPageRoute<int>(builder: (_) => const AdminScreen()));
+        if (mounted && tab != null) widget.onSelectTab(tab);
+      }
+    } else if (escolha == 'feedback' && adminAccessEnabled) {
+      await _abrirSugestoes();
+    } else if (escolha == 'rating' && adminAccessEnabled) {
+      await showDialog<void>(
+          context: context, builder: (_) => const RatingDialog());
+    } else if (escolha == 'usage-privacy') {
+      await showUsagePrivacy(context);
+    } else if (escolha == 'archive-destination') {
       final saved = await ArchiveDestinationDialog.show(context);
       if (saved == true && mounted && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -664,7 +472,7 @@ class _CabecalhoState extends State<Cabecalho> {
     final width = MediaQuery.of(context).size.width;
 
     final bool isVeryCompact = width < 850;
-    final bool isCompact = width < 1150;
+    final bool isCompact = width < 1500;
 
     // ============================================================
     // DIMENSÕES RESPONSIVAS
@@ -673,10 +481,10 @@ class _CabecalhoState extends State<Cabecalho> {
     final double logoWidth = isVeryCompact
         ? (width < 400 ? 80 : 96)
         : isCompact
-            ? 150
+            ? 156
             : 190;
 
-    final double searchWidth = isCompact ? 125 : 185;
+    final double searchWidth = isCompact ? 140 : 185;
 
     final bool mostrarNomeUsuario = width >= 980;
 
@@ -685,12 +493,14 @@ class _CabecalhoState extends State<Cabecalho> {
     final userName = _getUserName();
 
     return Material(
-      color: AppPalette.surface,
+      color: AppPalette.prism?.header ?? AppPalette.surface,
       child: Container(
-        height: 68,
+        height: 56,
         decoration: BoxDecoration(
-          gradient:
-              LinearGradient(colors: [AppPalette.field, AppPalette.surface]),
+          gradient: LinearGradient(
+              colors: AppPalette.prism != null
+                  ? [AppPalette.header, AppPalette.header]
+                  : [AppPalette.field, AppPalette.surface]),
           border: Border(
             bottom: BorderSide(
               color: AppVisuals.edge,
@@ -713,27 +523,43 @@ class _CabecalhoState extends State<Cabecalho> {
                 ),
                 child: SizedBox(
                   width: logoWidth,
-                  height: 54,
+                  height: 44,
                   child: Semantics(
                     label: 'Gerenciador de Horas',
                     child: Row(
                       children: [
                         Icon(Icons.access_time_rounded,
-                            size: isVeryCompact ? 28 : 34,
+                            size: isVeryCompact ? 26 : 30,
                             color: AppPalette.primary),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            isVeryCompact ? 'GH' : 'Gerenciador\nde Horas',
-                            maxLines: 2,
-                            style: TextStyle(
-                              color: AppPalette.text,
-                              fontSize: isCompact ? 13 : 16,
-                              height: 1.15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isVeryCompact
+                                          ? 'GH'
+                                          : 'Gerenciador\nde Horas',
+                                      maxLines: 2,
+                                      style: TextStyle(
+                                        color: AppPalette.text,
+                                        fontSize: isCompact ? 13 : 16,
+                                        height: 1.15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    if (isCompact) const AppVersionBadge(),
+                                  ])),
                         ),
+                        if (!isCompact) ...[
+                          const SizedBox(width: 4),
+                          const AppVersionBadge(),
+                        ],
                       ],
                     ),
                   ),
@@ -791,7 +617,7 @@ class _CabecalhoState extends State<Cabecalho> {
               // BUSCA
               // ==================================================
 
-              if (!isVeryCompact)
+              if (!isVeryCompact && widget.selectedIndex == 5)
                 Flexible(
                   flex: 0,
                   child: SizedBox(
@@ -876,6 +702,22 @@ class _CabecalhoState extends State<Cabecalho> {
 
               const SizedBox(width: 6),
 
+              if (adminAccessEnabled)
+                Tooltip(
+                  message: 'Sugestões e melhorias',
+                  child: isCompact || isVeryCompact
+                      ? IconButton(
+                          tooltip: 'Sugestões e melhorias',
+                          onPressed: _abrirSugestoes,
+                          icon: const Icon(Icons.chat_bubble_outline_rounded),
+                        )
+                      : TextButton.icon(
+                          onPressed: _abrirSugestoes,
+                          icon: const Icon(Icons.chat_bubble_outline_rounded,
+                              size: 19),
+                          label: const Text('Sugestões'),
+                        ),
+                ),
               const ThemeToggleButton(),
 
               if (kIsWeb) const EdeskConnectionButton(),

@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'theme_preference.dart';
+import 'arctic_ruby_colors.dart';
+import 'prism_signature.dart';
 
 /// One application-wide appearance, independent of business data and login.
 enum AppVisualTheme {
-  light('light', 'Claro', Icons.light_mode_outlined),
-  intermediate('intermediate', 'Intermediário', Icons.contrast_outlined),
+  light('light', 'Arctic Platinum', Icons.light_mode_outlined),
   dark('dark', 'Escuro', Icons.dark_mode_outlined),
   sand('sand', 'Areia', Icons.wb_sunny_outlined),
   sage('sage', 'Sálvia', Icons.spa_outlined),
@@ -16,14 +17,25 @@ enum AppVisualTheme {
   black('black', 'Black', Icons.dark_mode_outlined),
   slate('slate', 'Azul ardósia', Icons.landscape_outlined),
   ocean('ocean', 'Oceano', Icons.water_outlined),
-  azure('azure', 'Azul celeste', Icons.cloud_outlined);
+  azure('azure', 'Azul celeste', Icons.cloud_outlined),
+  champagne('black_champagne', 'Black Champagne', Icons.diamond_outlined),
+  arcticEmerald('arctic_emerald', 'Arctic Emerald', Icons.light_mode_outlined),
+  arcticRuby('arctic_ruby', 'Arctic Ruby', Icons.diamond_outlined),
+  prismObsidian('prism_obsidian', 'Prism Obsidian', Icons.hexagon_outlined),
+  arcticPrism('arctic_prism', 'Arctic Prism', Icons.ac_unit_outlined);
 
   const AppVisualTheme(this.preference, this.label, this.icon);
   final String preference;
   final String label;
   final IconData icon;
   ThemeMode get mode => switch (this) {
-        dark || petroleum || black || ocean => ThemeMode.dark,
+        dark ||
+        petroleum ||
+        black ||
+        ocean ||
+        champagne ||
+        prismObsidian =>
+          ThemeMode.dark,
         _ => ThemeMode.light,
       };
 }
@@ -112,22 +124,32 @@ class ThemeToggleButton extends StatelessWidget {
               for (final theme in const [
                 AppVisualTheme.light,
                 AppVisualTheme.dark,
-                AppVisualTheme.intermediate,
                 AppVisualTheme.black,
                 AppVisualTheme.petroleum,
                 AppVisualTheme.ocean,
+                AppVisualTheme.arcticEmerald,
+                AppVisualTheme.arcticRuby,
+                AppVisualTheme.prismObsidian,
+                AppVisualTheme.arcticPrism,
               ])
                 PopupMenuItem(
                   value: theme,
-                  child: Row(children: [
-                    _ThemeSymbol(theme: theme),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(theme.label)),
-                    if (mode == theme)
-                      Icon(Icons.check_rounded,
-                          size: 18,
-                          color: Theme.of(context).colorScheme.primary),
-                  ]),
+                  height: 48,
+                  child: Tooltip(
+                      message: theme == AppVisualTheme.arcticRuby
+                          ? ArcticRubyColors.description
+                          : PrismSignature.fromPreference(theme.preference)
+                                  ?.description ??
+                              '',
+                      child: Row(children: [
+                        _ThemeSymbol(theme: theme),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(theme.label)),
+                        if (mode == theme)
+                          Icon(Icons.check_rounded,
+                              size: 18,
+                              color: Theme.of(context).colorScheme.primary),
+                      ])),
                 ),
             ],
             icon: _ThemeSymbol(theme: mode),
@@ -167,10 +189,6 @@ class _ThemeSymbolPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     switch (theme) {
-      case AppVisualTheme.intermediate:
-        canvas.drawCircle(const Offset(12, 12), 9, pen);
-        canvas.drawArc(const Rect.fromLTWH(3, 3, 18, 18), -math.pi / 2, math.pi,
-            true, Paint()..color = color);
       case AppVisualTheme.slate:
         canvas.drawPath(
             Path()
@@ -199,6 +217,7 @@ class _ThemeSymbolPainter extends CustomPainter {
               ..cubicTo(25, 11, 25, 19, 19, 19)
               ..close(),
             pen);
+      case AppVisualTheme.champagne:
       case AppVisualTheme.black:
         canvas.drawCircle(const Offset(12, 12), 9, pen);
         canvas.drawCircle(
@@ -207,6 +226,7 @@ class _ThemeSymbolPainter extends CustomPainter {
             Paint()
               ..color = color
               ..style = PaintingStyle.fill);
+      case AppVisualTheme.arcticEmerald:
       case AppVisualTheme.light:
         canvas.drawCircle(const Offset(12, 12), 4, pen);
         for (var i = 0; i < 8; i++) {
@@ -262,6 +282,32 @@ class _ThemeSymbolPainter extends CustomPainter {
               pen);
         }
         canvas.drawCircle(const Offset(12, 12), 2, pen);
+      case AppVisualTheme.prismObsidian:
+        // Hexagono com nucleo: facetas escuras do prisma.
+        final hexagon = Path();
+        for (var i = 0; i < 6; i++) {
+          final angle = i * math.pi / 3 - math.pi / 2;
+          final point =
+              Offset(12 + 9.5 * math.cos(angle), 12 + 9.5 * math.sin(angle));
+          i == 0
+              ? hexagon.moveTo(point.dx, point.dy)
+              : hexagon.lineTo(point.dx, point.dy);
+        }
+        canvas.drawPath(hexagon..close(), pen);
+        canvas.drawCircle(const Offset(12, 12), 3, Paint()..color = color);
+      case AppVisualTheme.arcticPrism:
+        // Prisma triangular decompondo um feixe de luz.
+        canvas.drawPath(
+            Path()
+              ..moveTo(12, 3)
+              ..lineTo(21, 19)
+              ..lineTo(3, 19)
+              ..close(),
+            pen);
+        canvas.drawLine(const Offset(1, 13), const Offset(9, 13), pen);
+        canvas.drawLine(const Offset(15, 11), const Offset(23, 8), pen);
+        canvas.drawLine(const Offset(16, 14), const Offset(23, 15), pen);
+      case AppVisualTheme.arcticRuby:
       case AppVisualTheme.ruby:
         canvas.drawPath(
             Path()

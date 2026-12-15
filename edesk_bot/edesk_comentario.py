@@ -1,7 +1,7 @@
 from comment_list_layout import compact_comment_lists
 from contextlib import nullcontext
 from comment_work_percentages import parse_work_percentages, update_work_percentages
-from config import restore_session_cookies, save_session_cookies
+from config import restore_session_cookies, save_session_cookies, check_authentication_page
 import sys
 import re
 from comment_percentage import (parse_percentage,
@@ -54,7 +54,8 @@ LOGS_PATH.mkdir(parents=True, exist_ok=True)
 
 def log(mensagem):
     observe_log(mensagem)
-    emit_log(mensagem, '[E-Desk][Python]')
+    emit_log(mensagem, '[E-Desk][Python]')
+
 
 _EXCECOES_IGNORADAS = set()
 
@@ -313,7 +314,13 @@ def aguardar_login(
     ultimo_url = ""
     tentativa_automatica_realizada = False
 
+    sessao_recuperada = False
+
     while True:
+        recuperada = check_authentication_page(page, sessao_recuperada)
+        if recuperada and not sessao_recuperada:
+            tentativa_automatica_realizada = False
+        sessao_recuperada = recuperada
 
         if (
             time.time() - inicio

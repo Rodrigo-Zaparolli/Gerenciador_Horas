@@ -1,3 +1,5 @@
+import '../../features/admin/usage_recorder.dart';
+import 'dart:async';
 // ignore_for_file: unnecessary_cast
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -447,6 +449,7 @@ URL: ${task.edeskUrl}
       checklist: parsedChecklist,
       observacao: data['observacao']?.toString(),
       excelLink: data['excelLink']?.toString(),
+      edeskRequestUrl: data['edeskRequestUrl']?.toString(),
       folderPath: data['folderPath']?.toString(),
       email: data['email']?.toString(),
     );
@@ -641,6 +644,7 @@ URL: ${task.edeskUrl}
       transaction.set(reference, merged, SetOptions(merge: true));
       return merged;
     });
+    unawaited(UsageRecorder.instance.record('projects', 'project_saved', outcome: 'success', projectId: targetDocId, expectedUid: uid));
     project.folderPath = saved['folderPath'] as String?;
     project.excelLink = saved['excelLink'] as String?;
 
@@ -943,6 +947,8 @@ URL: ${task.edeskUrl}
     });
     project.folderPath = saved['folderPath'] as String?;
     project.excelLink = saved['excelLink'] as String?;
+    unawaited(UsageRecorder.instance.record('projects', 'project_completed',
+      outcome: 'success', projectId: projectId, expectedUid: uid));
   }
 
   // ============================================================
@@ -952,7 +958,10 @@ URL: ${task.edeskUrl}
   Future<void> deleteProject(
     String docId,
   ) async {
+    final telemetryUid = _userId;
     await _projectsRef.doc(docId).delete();
+    unawaited(UsageRecorder.instance.record('projects', 'project_removed',
+      outcome: 'success', projectId: docId, expectedUid: telemetryUid));
   }
 
   // ============================================================
@@ -1366,6 +1375,7 @@ URL: ${task.edeskUrl}
   Future<void> reopenCompletedProject(
     String projectId,
   ) async {
+    final telemetryUid = _userId;
     if (projectId.trim().isEmpty) {
       throw Exception(
         'ID do projeto inválido.',
@@ -1424,6 +1434,8 @@ URL: ${task.edeskUrl}
     );
 
     await batch.commit();
+    unawaited(UsageRecorder.instance.record('projects', 'project_reopened',
+      outcome: 'success', projectId: id, expectedUid: telemetryUid));
   }
 
   // ============================================================

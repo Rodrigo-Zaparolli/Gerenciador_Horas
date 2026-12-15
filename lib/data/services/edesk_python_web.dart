@@ -10,6 +10,7 @@ import 'edesk_extension.dart';
 import 'edesk_operation_history.dart';
 import 'web_release_monitor.dart';
 import 'edesk_retry_policy.dart';
+import 'hours_delivery_state.dart';
 import 'edesk_send_review_policy.dart';
 import '../../features/edesk/edesk_result_dialog.dart';
 import '../../features/edesk/edesk_completion.dart';
@@ -78,6 +79,21 @@ Future<EdeskPythonResult> _executar({
   String? hoursApiUrl;
   final operationId = DateTime.now().microsecondsSinceEpoch.toString();
   final historyUid = FirebaseAuth.instance.currentUser?.uid;
+  if (enviar && script == 'edesk_horas.py') {
+    if (historyUid == null) return _failure('Entre na sua conta antes de enviar horas.', 401);
+    HoursDeliveryState.record(historyUid, deliveryData,
+        confirmed: false, preserveConfirmed: true);
+    try {
+      // Persist before opening E-Desk: reloads cannot erase an attempted send.
+      await HoursDeliveryState.saveAccount(historyUid);
+    } catch (_) {
+      return _failure('Nao foi possivel salvar o controle de envio na conta. '
+          'Nenhuma hora foi enviada nesta tentativa. As pendencias locais foram preservadas.', 503);
+    }
+    if (FirebaseAuth.instance.currentUser?.uid != historyUid) {
+      return _failure('A conta mudou. Nenhuma hora foi enviada nesta tentativa.', 401);
+    }
+  }
   String? historyId;
   try {
     historyId = EdeskOperationHistory.begin(
@@ -178,6 +194,29 @@ Future<EdeskPythonResult> _executar({
     }
   }
   final context = appNavigatorKey.currentContext;
+  if (enviar && script == 'edesk_horas.py' && historyUid != null &&
+      FirebaseAuth.instance.currentUser?.uid == historyUid) {
+    try {
+      List<dynamic>? receipts;
+      if (!result.confirmed) {
+        try {
+          final review = await EdeskIntegrationApi.call('/api/edesk/review',
+              body: {'request': deliveryData}, baseUrl: hoursApiUrl);
+          receipts = review['items'] as List?;
+        } catch (_) {/* Unknown remains unconfirmed, never safe to resend. */}
+      }
+      if (FirebaseAuth.instance.currentUser?.uid == historyUid) {
+        final detail = HoursDeliveryState.record(historyUid, deliveryData,
+            confirmed: result.confirmed, receipts: receipts, preserveConfirmed: true);
+        try {
+          await HoursDeliveryState.saveAccount(historyUid);
+        } catch (_) {/* Keep local receipts and the visible account sync warning. */}
+        result = EdeskPythonResult(confirmed: result.confirmed,
+            statusCode: result.statusCode, message: result.message + detail,
+            responseBody: result.responseBody);
+      }
+    } catch (_) {/* Receipt presentation cannot interfere with the operation. */}
+  }
   EdeskOperationHistory.update(historyUid, historyId,
       result.confirmed ? (enviar ? 'confirmed' : 'tested') : 'uncertain');
   if (enviar && context != null && context.mounted &&

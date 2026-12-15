@@ -1,3 +1,5 @@
+import '../../shared/widgets/redesign_components.dart';
+import '../../shared/widgets/compact_resource_card.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'orientation_content.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
@@ -1286,50 +1288,75 @@ class _OrientacaoScreenState extends State<OrientacaoScreen> {
           ),
           if (_erroCarregamento != null) _buildErro(),
           Expanded(
-            child: orientacoesFiltradas.isEmpty && _erroCarregamento == null
-                ? _buildEstadoVazio()
-                : LayoutBuilder(
-                    builder: (
-                      context,
-                      constraints,
-                    ) {
-                      AppAppearance.watch(context);
+            child: SingleChildScrollView(
+                child: Column(children: [
+              orientacoesFiltradas.isEmpty && _erroCarregamento == null
+                  ? _buildEstadoVazio()
+                  : LayoutBuilder(
+                      builder: (
+                        context,
+                        constraints,
+                      ) {
+                        AppAppearance.watch(context);
 
-                      final largura = constraints.maxWidth;
+                        final largura = constraints.maxWidth;
 
-                      final int colunas = largura >= 1200
-                          ? 3
-                          : largura >= 800
-                              ? 2
-                              : 1;
+                        final int colunas = largura >= 1200
+                            ? 3
+                            : largura >= 800
+                                ? 2
+                                : 1;
 
-                      final double espacamento = largura >= 1200 ? 14 : 12;
+                        final double espacamento = largura >= 1200 ? 14 : 12;
 
-                      return GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(
-                          20,
-                          18,
-                          20,
-                          25,
-                        ),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: colunas,
-                          crossAxisSpacing: espacamento,
-                          mainAxisSpacing: espacamento,
-                          mainAxisExtent: 112,
-                        ),
-                        itemCount: orientacoesFiltradas.length,
-                        itemBuilder: (
-                          context,
-                          index,
-                        ) {
-                          return _buildCardOrientacao(
-                            orientacoesFiltradas[index],
-                          );
-                        },
-                      );
-                    },
-                  ),
+                        return GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(
+                            20,
+                            18,
+                            20,
+                            25,
+                          ),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: colunas,
+                            crossAxisSpacing: espacamento,
+                            mainAxisSpacing: espacamento,
+                            mainAxisExtent: 64,
+                          ),
+                          itemCount: orientacoesFiltradas.length,
+                          itemBuilder: (
+                            context,
+                            index,
+                          ) {
+                            return _buildCardOrientacao(
+                              orientacoesFiltradas[index],
+                            );
+                          },
+                        );
+                      },
+                    ),
+              const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  child: AppSuggestionsBanner(items: [
+                    (
+                      Icons.label_outline,
+                      'Organize por assunto',
+                      'Use titulos claros para localizar procedimentos.'
+                    ),
+                    (
+                      Icons.menu_book_outlined,
+                      'Centralize o conhecimento',
+                      'Reuna textos e imagens na orientacao correta.'
+                    ),
+                    (
+                      Icons.update,
+                      'Mantenha atualizado',
+                      'Revise as orientacoes quando o processo mudar.'
+                    ),
+                  ])),
+            ])),
           ),
         ],
       ),
@@ -1921,164 +1948,17 @@ class _OrientacaoScreenState extends State<OrientacaoScreen> {
   // CARD
   // ============================================================
 
-  Widget _buildCardOrientacao(
-    OrientacaoModel item,
-  ) {
-    return _OrientacaoCard(
-      item: item,
-      accent: AppPalette.accent,
-      onTap: () => _abrirModalOrientacao(item),
-      onDelete: () => _removerBloco(item),
-    );
-  }
+  Widget _buildCardOrientacao(OrientacaoModel item) => CompactResourceCard(
+      title: item.titulo,
+      subtitle: 'ID ${item.id} - Procedimentos e orientacoes',
+      icon: Icons.menu_book_outlined,
+      badge: item.imagens.isEmpty ? 'Texto' : '${item.imagens.length}',
+      badgeLabel: item.imagens.isEmpty ? 'GUIA' : 'IMAGENS',
+      onOpen: () => _abrirModalOrientacao(item),
+      onEdit: () => _abrirModalOrientacao(item),
+      onDelete: () => _removerBloco(item));
 }
 
 // ============================================================================
 // CARD — PAINEL COMPACTO PROFISSIONAL
 // ============================================================================
-
-class _OrientacaoCard extends StatefulWidget {
-  final OrientacaoModel item;
-  final Color accent;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
-
-  const _OrientacaoCard({
-    required this.item,
-    required this.accent,
-    required this.onTap,
-    required this.onDelete,
-  });
-
-  @override
-  State<_OrientacaoCard> createState() => _OrientacaoCardState();
-}
-
-class _OrientacaoCardState extends State<_OrientacaoCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    AppAppearance.watch(context);
-    final item = widget.item;
-    final hasContent =
-        item.controller.text.trim().isNotEmpty || item.imagens.isNotEmpty;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: Container(
-        decoration: AppVisuals.panel(
-            accent: widget.accent, prominent: true, radius: 22, waves: true),
-        child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: widget.onTap,
-              borderRadius: BorderRadius.circular(22),
-              child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                            width: 44,
-                            height: 44,
-                            decoration:
-                                AppVisuals.iconTile(accent: widget.accent),
-                            child: Icon(Icons.lightbulb_outline_rounded,
-                                color: CoresApp.destaque, size: 28)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              Text(item.titulo,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: CoresApp.textoPrincipal,
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w800)),
-                              const SizedBox(height: 4),
-                              Expanded(
-                                  child: Text(
-                                      item.controller.text
-                                          .replaceAll('\n', ' '),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          color: CoresApp.textoSecundario,
-                                          fontSize: 13,
-                                          height: 1.25))),
-                              Row(children: [
-                                Icon(
-                                    hasContent
-                                        ? Icons.check_circle_outline
-                                        : Icons.edit_note,
-                                    color: CoresApp.sucesso,
-                                    size: 18),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                    child: Text(
-                                        hasContent
-                                            ? 'Conte\u00fado dispon\u00edvel'
-                                            : 'Sem conte\u00fado',
-                                        style: TextStyle(
-                                            color: CoresApp.textoPrincipal,
-                                            fontSize: 13))),
-                                if (item.imagens.isNotEmpty)
-                                  _buildIndicadorAnexos(item.imagens.length),
-                              ]),
-                            ])),
-                        Column(children: [
-                          Icon(Icons.chevron_right,
-                              color: CoresApp.textoPrincipal, size: 26),
-                          const Spacer(),
-                          if (_hovered)
-                            IconButton(
-                                tooltip: 'Excluir orienta\u00e7\u00e3o',
-                                onPressed: widget.onDelete,
-                                icon: Icon(Icons.delete_outline,
-                                    color: CoresApp.erro, size: 18)),
-                        ]),
-                      ])),
-            )),
-      ),
-    );
-  }
-
-  Widget _buildIndicadorAnexos(
-    int quantidade,
-  ) {
-    return Container(
-      height: 25,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: CoresApp.fundo.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
-          color: CoresApp.borda.withValues(alpha: 0.9),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.image_outlined,
-            size: 11,
-            color: CoresApp.primaria,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '$quantidade',
-            style: TextStyle(
-              color: CoresApp.textoPrincipal,
-              fontSize: 8.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

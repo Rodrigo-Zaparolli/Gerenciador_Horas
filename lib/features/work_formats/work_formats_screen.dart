@@ -1,3 +1,4 @@
+import '../../shared/widgets/compact_resource_card.dart';
 import 'package:gerenciador_horas/shared/widgets/redesign_components.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'package:gerenciador_horas/core/theme/app_appearance.dart';
@@ -2364,206 +2365,16 @@ class _WorkFormatsScreenState extends State<WorkFormatsScreen> {
 // CARD DE MODELO — COMPACTO
 // ===============================================================
 
-  Widget _buildModelCard(
-    WorkFormat item, {
-    required bool compact,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(13),
-        hoverColor: CoresDashboard.cardHover,
-        onTap: () {
-          _openFormatDetailDialog(
-            format: item,
-          );
-        },
-        child: Container(
-          height: 58,
-          padding: const EdgeInsets.symmetric(
-            horizontal: 11,
-            vertical: 6,
-          ),
-          decoration: AppVisuals.panel(radius: 14),
-          child: Row(
-            children: [
-              // -------------------------------------------------------
-              // ÍCONE
-              // -------------------------------------------------------
-
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      CoresApp.primaria.withValues(alpha: 0.16),
-                      CoresApp.primaria.withValues(alpha: 0.045),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(
-                    color: CoresApp.primaria.withValues(alpha: 0.15),
-                  ),
-                ),
-                child: Icon(
-                  Icons.folder_special_outlined,
-                  color: CoresApp.primaria,
-                  size: 19,
-                ),
-              ),
-
-              const SizedBox(width: 11),
-
-              // -------------------------------------------------------
-              // NOME + ID
-              // -------------------------------------------------------
-
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: CoresApp.textoPrincipal,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'ID ${item.id}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: CoresApp.textoFraco,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 3,
-                          height: 3,
-                          decoration: BoxDecoration(
-                            color: CoresApp.textoFraco,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.account_tree_outlined,
-                          color: CoresApp.textoFraco,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${item.steps.length} etapa${item.steps.length == 1 ? '' : 's'}',
-                          style: TextStyle(
-                            color: CoresApp.textoSecundario,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 8),
-
-              // -------------------------------------------------------
-              // BADGE DE ETAPAS
-              // -------------------------------------------------------
-
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: CoresApp.primaria.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: CoresApp.primaria.withValues(alpha: 0.14),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${item.steps.length}',
-                      style: TextStyle(
-                        color: CoresApp.primaria,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        height: 1,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'ETAPAS',
-                      style: TextStyle(
-                        color: CoresApp.textoFraco,
-                        fontSize: 6.5,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 5),
-
-              // -------------------------------------------------------
-              // EDITAR
-              // -------------------------------------------------------
-
-              _buildActionIconButton(
-                tooltip: 'Editar',
-                icon: Icons.edit_outlined,
-                onPressed: () {
-                  _openFormatDetailDialog(
-                    format: item,
-                  );
-                },
-              ),
-
-              // -------------------------------------------------------
-              // EXCLUIR
-              // -------------------------------------------------------
-
-              _buildActionIconButton(
-                tooltip: 'Excluir',
-                icon: Icons.delete_outline_rounded,
-                isDanger: true,
-                onPressed: () {
-                  _deleteFormat(item.id);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-  // ===============================================================
-  // BOTÃO DE AÇÃO
-  // ===============================================================
+  Widget _buildModelCard(WorkFormat item, {required bool compact}) =>
+      CompactResourceCard(
+          title: item.name,
+          subtitle: 'ID ${item.id} - ${item.steps.length} etapas',
+          icon: Icons.folder_special_outlined,
+          badge: '${item.steps.length}',
+          badgeLabel: 'ETAPAS',
+          onOpen: () => _openFormatDetailDialog(format: item),
+          onEdit: () => _openFormatDetailDialog(format: item),
+          onDelete: () => _deleteFormat(item.id));
 
   Widget _buildActionIconButton({
     required String tooltip,
@@ -3133,7 +2944,7 @@ class _WorkFormatsScreenState extends State<WorkFormatsScreen> {
                                                     : 2,
                                             crossAxisSpacing: 10,
                                             mainAxisSpacing: 8,
-                                            mainAxisExtent: 58,
+                                            mainAxisExtent: 64,
                                           ),
                                           itemBuilder: (
                                             context,

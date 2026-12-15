@@ -28,7 +28,10 @@ COPY edesk_bot/phase_audit.py /app/edesk_bot/phase_audit.py
 COPY edesk_bot/edesk_conferencia.py /app/edesk_bot/edesk_conferencia.py
 COPY edesk_bot/edesk_recebidos.py /app/edesk_bot/edesk_recebidos.py
 COPY edesk_bot/edesk_adv.py /app/edesk_bot/edesk_adv.py
+COPY edesk_bot/edesk_mensal.py /app/edesk_bot/edesk_mensal.py
+COPY edesk_bot/edesk_finalizar.py /app/edesk_bot/edesk_finalizar.py
 COPY edesk_bot/edesk_ns_interno.py /app/edesk_bot/edesk_ns_interno.py
+COPY local_edesk/account_authorization.py /app/local_edesk/account_authorization.py
 COPY local_edesk/__init__.py /app/local_edesk/__init__.py
 COPY local_edesk/central.py /app/local_edesk/central.py
 COPY local_edesk/journal.py /app/local_edesk/journal.py

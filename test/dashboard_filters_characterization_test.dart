@@ -199,4 +199,19 @@ void main() {
     expect(_stored(), _defaults);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('card selection survives disposing and reopening the dashboard',
+      (tester) async {
+    await _openDashboard(tester);
+    await tester.tap(find.text('PROJETOS').first);
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    expect(_stored()['allProjectsCard'], true);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await _openDashboard(tester);
+    expect(_stored()['allProjectsCard'], true);
+    expect(_stored()['onlyActiveCard'], false);
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
 }

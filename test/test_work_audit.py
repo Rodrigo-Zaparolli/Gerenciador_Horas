@@ -10,6 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'edesk_bot'))
 os.environ['EDESK_LOCAL_MODE'] = 'true'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 from edesk_conferencia import mutation_request
 from cloud_run.main import app, _validate_automation_request
 

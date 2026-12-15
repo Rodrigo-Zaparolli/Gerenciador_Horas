@@ -83,6 +83,18 @@ void main() {
         w is ProjectReferenceField &&
         w.decoration.labelText == 'Arquivo / Link');
     expect(referenceField, findsOneWidget);
+    // Each opening owns its draft: cancel must not leak into the next editor.
+    tester.widget<ProjectReferenceField>(referenceField).controller.text =
+        r'C:\Clientes\Mesaro\Discarded.xlsm';
+    await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(original.excelLink, r'C:\Desktop\Orquinare.xlsm');
+    expect(db.documents[path]!['excelLink'], r'C:\Desktop\Orquinare.xlsm');
+    expect(published, isNull);
+    await tester.tap(find.byTooltip('Editar Trabalho'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.widget<ProjectReferenceField>(referenceField).controller.text,
+        r'C:\Desktop\Orquinare.xlsm');
     tester.widget<ProjectReferenceField>(referenceField).controller.text =
         r'C:\Clientes\Mesaro\Mesaro.xlsm';
     await tester.pump();

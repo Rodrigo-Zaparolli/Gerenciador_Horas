@@ -191,7 +191,7 @@ class FirebaseCommentQueueStore implements CommentQueueStore {
             .collection('comentarios_edesk')
             .doc('fila_$id'),
         {
-          ...comment.snapshot,
+          ...comment.historySnapshot,
           'percentuaisTrabalhos': comment.percentages,
           ...ProjectUpdateService.confirmedCommentFields(now),
           'usuarioId': owner,

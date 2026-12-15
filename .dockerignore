@@ -27,3 +27,8 @@
 !edesk_bot/edesk_ns_interno.py
 !local_edesk/zendesk_routes.py
 !local_edesk/zendesk_workflow.py
+!edesk_bot/edesk_finalizar.py
+!edesk_bot/edesk_mensal.py
+!edesk_bot/comment_work_percentages.py
+!edesk_bot/comment_list_layout.py
+!local_edesk/account_authorization.py

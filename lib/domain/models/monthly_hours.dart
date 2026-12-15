@@ -1,3 +1,4 @@
+import 'business_days.dart';
 import 'work_duration.dart';
 import 'dart:math' as math;
 import 'dashboard_models.dart';
@@ -48,10 +49,8 @@ class MonthlyHours {
 
   static MonthlyHours calculate(DateTime now, Iterable<TimeLog> logs,
       Map<String, dynamic> goals, Map<String, dynamic> preferences) {
-    var weekdays = 0;
-    for (var day = 1; day <= DateTime(now.year, now.month + 1, 0).day; day++) {
-      if (DateTime(now.year, now.month, day).weekday <= 5) weekdays++;
-    }
+    final weekdays = businessDaysBetween(
+        DateTime(now.year, now.month), DateTime(now.year, now.month + 1, 0));
     final charged = logs
         .where((log) =>
             log.date.year == now.year &&

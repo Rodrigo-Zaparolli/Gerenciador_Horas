@@ -160,10 +160,16 @@ class AlertListEntry extends StatelessWidget {
             style: TextStyle(
                 fontSize: MediaQuery.sizeOf(context).width >= 1000 ? 13 : 12,
                 fontWeight: FontWeight.w700)));
-    final action = onRecordExternal == null ? primaryAction : Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(child: primaryAction),
-      IconButton(onPressed: onRecordExternal, tooltip: 'Já comentei no E-Desk', icon: Icon(Icons.event_available_outlined, color: accent, size: 20)),
-    ]);
+    final action = onRecordExternal == null
+        ? primaryAction
+        : Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: primaryAction),
+            IconButton(
+                onPressed: onRecordExternal,
+                tooltip: 'Já comentei no E-Desk',
+                icon: Icon(Icons.event_available_outlined,
+                    color: accent, size: 20)),
+          ]);
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -177,7 +183,11 @@ class AlertListEntry extends StatelessWidget {
       child: LayoutBuilder(builder: (context, size) {
         if (size.maxWidth >= 850)
           return Row(children: [
-            Expanded(child: detail),
+            Expanded(
+                child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onAction,
+                    child: detail)),
             const SizedBox(width: 14),
             SizedBox(
                 width: 185,
@@ -187,7 +197,8 @@ class AlertListEntry extends StatelessWidget {
             SizedBox(width: 150, child: action),
           ]);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          detail,
+          GestureDetector(
+              behavior: HitTestBehavior.opaque, onTap: onAction, child: detail),
           const SizedBox(height: 8),
           Wrap(
               spacing: 10,

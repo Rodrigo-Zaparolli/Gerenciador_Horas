@@ -1,4 +1,6 @@
-﻿import '../../data/services/edesk_credentials_service.dart';
+import '../admin/account_access_controller.dart';
+import '../admin/usage_recorder.dart';
+import '../../data/services/edesk_credentials_service.dart';
 import '../../data/services/edesk_endpoint.dart';
 import '../../data/services/edesk_python_web.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -708,6 +710,11 @@ class _ProjectEmailModalState extends State<ProjectEmailModal> {
   }
 
   Future<void> _generate() async {
+    if (!AccountAccessController.instance.allows('emails', write: true)) {
+      await _generationError('Sem permissao para gerar e-mails. Consulte o administrador.');
+      return;
+    }
+    UsageRecorder.instance.record('emails', 'email_prepare');
     if (!_manualPluginRecipients && !_workbookRecipientsLoaded &&
         (widget.workbookLoader != null || widget.project.excelLink?.trim().isNotEmpty == true)) {
       await _import(automatic:true);

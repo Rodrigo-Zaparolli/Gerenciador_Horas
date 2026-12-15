@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'app_palette.dart';
+import 'arctic_ruby_colors.dart';
 import 'app_visuals.dart';
+import 'prism_signature.dart';
 
 class AppTheme {
   const AppTheme._();
@@ -47,7 +49,7 @@ class AppTheme {
     OutlineInputBorder inputBorder(Color color) => OutlineInputBorder(
         borderRadius: BorderRadius.circular(9),
         borderSide: BorderSide(color: color));
-    return base.copyWith(
+    final theme = base.copyWith(
       textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
       dividerColor: border.withValues(alpha: 0.65),
       iconTheme: IconThemeData(color: secondary, size: 20),
@@ -172,6 +174,55 @@ class AppTheme {
               borderRadius: BorderRadius.circular(6)),
           textStyle: const TextStyle(
               fontFamily: 'Roboto', color: Colors.white, fontSize: 12)),
+    );
+    final prism = AppPalette.prism;
+    if (prism != null) {
+      ButtonStyle mainButton(ButtonStyle style) => style.copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? prism.secondaryBackground
+                  : states.contains(WidgetState.hovered)
+                      ? prism.hover
+                      : prism.buttonPrimary),
+          foregroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.disabled)
+                  ? prism.readableSecondary
+                  : AppPalette.foregroundOn(states.contains(WidgetState.hovered)
+                      ? prism.hover
+                      : prism.buttonPrimary)));
+      return theme.copyWith(
+          appBarTheme:
+              theme.appBarTheme.copyWith(backgroundColor: prism.header),
+          colorScheme: theme.colorScheme.copyWith(
+              error: AppPalette.danger,
+              tertiary: PrismSignature.readable(prism, prism.highlight),
+              secondaryContainer: prism.selected,
+              onSecondaryContainer: prism.text,
+              surfaceContainerLow: prism.surface,
+              surfaceContainerHigh: prism.field),
+          filledButtonTheme: FilledButtonThemeData(
+              style: mainButton(theme.filledButtonTheme.style!)),
+          elevatedButtonTheme: ElevatedButtonThemeData(
+              style: mainButton(theme.elevatedButtonTheme.style!)),
+          progressIndicatorTheme: ProgressIndicatorThemeData(
+              color: prism.readablePrimary,
+              linearTrackColor: prism.secondaryBackground,
+              circularTrackColor: prism.field),
+          textSelectionTheme: TextSelectionThemeData(
+              cursorColor: prism.readablePrimary,
+              selectionColor: prism.selected,
+              selectionHandleColor: prism.readablePrimary));
+    }
+    if (!AppPalette.isArcticRuby) return theme;
+    return theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(
+          error: ArcticRubyColors.danger,
+          surfaceContainerLow: ArcticRubyColors.surface,
+          surfaceContainerHigh: ArcticRubyColors.field),
+      filledButtonTheme: FilledButtonThemeData(
+          style: ArcticRubyColors.mainButton(theme.filledButtonTheme.style!)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ArcticRubyColors.mainButton(theme.elevatedButtonTheme.style!)),
     );
   }
 }

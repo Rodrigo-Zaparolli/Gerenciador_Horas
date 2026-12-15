@@ -1,17 +1,317 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function ownsAccount(userId) {
-      return request.auth != null && request.auth.uid == userId;
+    function signed() { return request.auth != null; }
+    function bootstrap() { return signed() && request.auth.uid == 'q6VATBOiBVO4aOylefc35S9PrzE2'; }
+    function policyExists() { return signed() && exists(/databases/$(database)/documents/admin_access/$(request.auth.uid)); }
+    function policy() { return get(/databases/$(database)/documents/admin_access/$(request.auth.uid)).data; }
+    function enabled() { return signed() && (bootstrap() || !policyExists() || policy().get('enabled', true)); }
+    function admin() { return bootstrap(); }
+    function module(m, write) {
+      return enabled() && (admin() || !policyExists() ||
+        (write ? policy().get('modules', {}).get(m, 'edit') == 'edit' :
+         policy().get('modules', {}).get(m, 'edit') in ['view', 'edit']));
     }
-    match /users/{userId} {
-      allow read, write: if ownsAccount(userId);
-      match /{document=**} {
-        allow read, write: if ownsAccount(userId);
+    function own(uid) { return enabled() && request.auth.uid == uid; }
+    function deletion() { return enabled() && (admin() || !policyExists() || policy().get('allowDelete', true)); }
+    function level(v) { return v in ['none', 'view', 'edit']; }
+    function validModules(m) {
+      return m is map && m.keys().hasAll(['projects','hours','comments','spreadsheets','emails','edesk','metrics','orientations','formats','checklists','requests','completed'])
+        && m.size() == 12 && level(m.projects) && level(m.hours) && level(m.comments)
+        && level(m.spreadsheets) && level(m.emails) && level(m.edesk) && level(m.metrics)
+        && level(m.orientations) && level(m.formats) && level(m.checklists) && level(m.requests) && level(m.completed)
+        && (m.projects == 'edit' || (m.hours != 'edit' && m.comments != 'edit' && m.spreadsheets != 'edit' && m.completed != 'edit'));
+    }
+    match /admin_access/{uid} {
+      allow get: if signed() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create, update: if admin() && uid != request.auth.uid && uid != 'q6VATBOiBVO4aOylefc35S9PrzE2'
+        && request.resource.data.keys().hasOnly(['enabled','role','beta','allowDelete','modules','revision','updatedAt','updatedBy','auditId'])
+        && request.resource.data.enabled is bool && request.resource.data.beta is bool && request.resource.data.allowDelete is bool
+        && request.resource.data.role in ['Gestor','Consultor']
+        && validModules(request.resource.data.modules)
+        && request.resource.data.revision == (exists(/databases/$(database)/documents/admin_access/$(uid)) ? resource.data.revision + 1 : 1)
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/admin_audit/$(request.resource.data.auditId)).data.target == uid
+        && getAfter(/databases/$(database)/documents/admin_audit/$(request.resource.data.auditId)).data.revision == request.resource.data.revision;
+      allow delete: if false;
+    }
+    match /admin_audit/{id} {
+      allow read: if admin();
+      allow create: if admin() && request.resource.data.keys().hasOnly(['actor','target','at','revision','operation'])
+        && request.resource.data.actor == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.operation == 'access_updated'
+        && getAfter(/databases/$(database)/documents/admin_access/$(request.resource.data.target)).data.auditId == id
+        && getAfter(/databases/$(database)/documents/admin_access/$(request.resource.data.target)).data.revision == request.resource.data.revision;
+      allow update, delete: if false;
+    }
+    function knownModule(m) { return m in ['system','projects','hours','comments','spreadsheets','emails','edesk','metrics','orientations','formats','checklists','requests','completed']; }
+    match /usage_profiles/{uid} {
+      allow read: if admin() || own(uid);
+      allow create: if own(uid) && request.resource.data.keys().hasOnly(['name','email','createdAt','lastLoginAt','lastAt','module'])
+        && request.resource.data.email == request.auth.token.get('email', '')
+        && request.resource.data.createdAt == request.time && request.resource.data.lastLoginAt == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 256;
+      allow update: if own(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','email','lastLoginAt','lastAt','module'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAt']) || request.resource.data.lastAt == request.time)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastLoginAt']) || request.resource.data.lastLoginAt == request.time)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['module']) || knownModule(request.resource.data.module))
+        && request.resource.data.get('email', '') == request.auth.token.get('email', '');
+      match /events/{id} {
+        allow read: if admin() || own(uid);
+        allow create: if own(uid) && request.resource.data.keys().hasAll(['at','module','action','outcome','source'])
+          && request.resource.data.keys().hasOnly(['at','module','action','outcome','source','projectId','sessionId','version'])
+          && request.resource.data.at == request.time && request.resource.data.source == 'app'
+          && knownModule(request.resource.data.module) && request.resource.data.action is string && request.resource.data.action.size() <= 64
+          && request.resource.data.outcome in ['opened','success','failure']
+          && request.resource.data.get('projectId', '') is string && request.resource.data.get('projectId', '').size() <= 128
+          && shortText(request.resource.data.get('sessionId', ''), 128)
+          && shortText(request.resource.data.get('version', ''), 64);
+        allow update, delete: if false;
       }
     }
-    match /{document=**} {
-      allow read, write: if false;
+    // Central Administrativa 2.0: independent of project/hour permissions.
+    // Client sessions are telemetry estimates, never trusted business audit.
+    match /usage_profiles/{uid}/sessions/{session} {
+      allow read: if admin() || own(uid);
+      allow create: if own(uid)
+        && request.resource.data.keys().hasAll(['uid','version','startedAt','lastAt','activeSeconds','revision','closed','source'])
+        && request.resource.data.keys().hasOnly(['uid','version','startedAt','lastAt','activeSeconds','revision','closed','source'])
+        && request.resource.data.uid == uid && shortText(request.resource.data.version, 64)
+        && request.resource.data.version.size() > 0
+        && request.resource.data.startedAt == request.time && request.resource.data.lastAt == request.time
+        && request.resource.data.activeSeconds is int && request.resource.data.activeSeconds == 0
+        && request.resource.data.revision is int && request.resource.data.revision == 1
+        && request.resource.data.closed == false && request.resource.data.source == 'app';
+      allow update: if own(uid) && resource.data.closed == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt','activeSeconds','revision','closed'])
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.revision is int && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.closed is bool && request.resource.data.activeSeconds is int
+        && request.resource.data.activeSeconds >= resource.data.activeSeconds
+        && request.resource.data.activeSeconds <= resource.data.activeSeconds + 120
+        && duration.value(request.resource.data.activeSeconds - resource.data.activeSeconds, 's')
+          <= request.time - resource.data.lastAt + duration.value(1, 's')
+        && duration.value(request.resource.data.activeSeconds, 's')
+          <= request.time - resource.data.startedAt + duration.value(1, 's')
+        && (request.resource.data.activeSeconds == resource.data.activeSeconds ||
+          activeSessionLease(uid, session, request.resource.data.revision));
+      allow delete: if false;
+    }
+    // Only one session may contribute active time. Lease ownership is enforced
+    // using server time, even when the browser/device clock is incorrect.
+    function utcDayStart() {
+      return timestamp.date(request.time.year(), request.time.month(), request.time.day());
+    }
+    function utcDayId() { return 'd' + string(utcDayStart().toMillis()); }
+    function activeSessionLease(uid, session, revision) {
+      let before = get(/databases/$(database)/documents/usage_profiles/$(uid)/monitor/active).data;
+      let after = getAfter(/databases/$(database)/documents/usage_profiles/$(uid)/monitor/active).data;
+      let daily = getAfter(/databases/$(database)/documents/usage_profiles/$(uid)/daily_usage/$(utcDayId())).data;
+      return before.sessionId == session && before.released == false
+        && after.sessionId == session && after.lastAt == request.time
+        && daily.sessionId == session && daily.sessionRevision == revision
+        && daily.updatedAt == request.time;
+    }
+    function validLease(uid, d) {
+      return d.keys().hasAll(['sessionId','lastAt','released','revision'])
+        && d.keys().hasOnly(['sessionId','lastAt','released','revision'])
+        && shortText(d.sessionId, 128) && d.sessionId.size() > 0
+        && d.lastAt == request.time && d.released is bool && d.revision is int
+        && getAfter(/databases/$(database)/documents/usage_profiles/$(uid)/sessions/$(d.sessionId)).data.uid == uid;
+    }
+    match /usage_profiles/{uid}/monitor/{id} {
+      allow read: if own(uid) || admin();
+      allow create: if own(uid) && id == 'active' && validLease(uid, request.resource.data)
+        && request.resource.data.revision == 1;
+      allow update: if own(uid) && id == 'active' && validLease(uid, request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && (resource.data.sessionId == request.resource.data.sessionId || resource.data.released == true
+          || request.time >= resource.data.lastAt + duration.value(100, 's'));
+      allow delete: if false;
+    }
+    function validDaily(uid, id, d) {
+      let session = getAfter(/databases/$(database)/documents/usage_profiles/$(uid)/sessions/$(d.sessionId)).data;
+      let previous = get(/databases/$(database)/documents/usage_profiles/$(uid)/sessions/$(d.sessionId)).data;
+      let old = exists(/databases/$(database)/documents/usage_profiles/$(uid)/daily_usage/$(id)) ? resource.data.activeSeconds : 0;
+      return d.keys().hasAll(['dayStart','activeSeconds','revision','sessionId','sessionRevision','updatedAt'])
+        && d.keys().hasOnly(['dayStart','activeSeconds','revision','sessionId','sessionRevision','updatedAt'])
+        && id == utcDayId() && d.dayStart == utcDayStart()
+        && d.activeSeconds is int && d.activeSeconds >= 0 && d.revision is int
+        && d.sessionRevision is int && d.sessionRevision == session.revision
+        && session.revision == previous.revision + 1 && session.lastAt == request.time
+        && d.updatedAt == request.time
+        && d.activeSeconds - old == session.activeSeconds - previous.activeSeconds
+        && d.activeSeconds - old > 0 && d.activeSeconds - old <= 120
+        && activeSessionLease(uid, d.sessionId, session.revision);
+    }
+    match /usage_profiles/{uid}/daily_usage/{id} {
+      allow read: if own(uid) || admin();
+      allow create: if own(uid) && validDaily(uid, id, request.resource.data)
+        && request.resource.data.revision == 1;
+      allow update: if own(uid) && validDaily(uid, id, request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+    }
+    function shortText(value, maximum) { return value is string && value.size() <= maximum; }
+    function star(value) { return value is int && value >= 1 && value <= 5; }
+    function validRating(d, uid) {
+      return d.keys().hasAll(['uid','scores','comment','version','revision','historyId','updatedAt'])
+        && d.keys().hasOnly(['uid','scores','comment','version','revision','historyId','updatedAt'])
+        && d.uid == uid && d.scores is map
+        && d.scores.keys().hasAll(['overall','ease','design','performance','features','stability','trust'])
+        && d.scores.size() == 7 && star(d.scores.overall) && star(d.scores.ease)
+        && star(d.scores.design) && star(d.scores.performance) && star(d.scores.features)
+        && star(d.scores.stability) && star(d.scores.trust)
+        && shortText(d.comment, 4000) && shortText(d.version, 64) && d.version.size() > 0
+        && d.revision is int && shortText(d.historyId, 128) && d.historyId.size() > 0
+        && d.updatedAt == request.time;
+    }
+    match /system_ratings/{uid} {
+      allow read: if admin() || own(uid);
+      allow create, update: if own(uid) && validRating(request.resource.data, uid)
+        && request.resource.data.revision == (exists(/databases/$(database)/documents/system_ratings/$(uid)) ? resource.data.revision + 1 : 1)
+        && !exists(/databases/$(database)/documents/system_ratings/$(uid)/history/$(request.resource.data.historyId))
+        && getAfter(/databases/$(database)/documents/system_ratings/$(uid)/history/$(request.resource.data.historyId)).data == request.resource.data;
+      allow delete: if false;
+      match /history/{id} {
+        allow read: if admin() || own(uid);
+        allow create: if own(uid) && validRating(request.resource.data, uid)
+          && request.resource.data.historyId == id
+          && getAfter(/databases/$(database)/documents/system_ratings/$(uid)).data == request.resource.data;
+        allow update, delete: if false;
+      }
+    }
+    function feedbackCategory(v) { return v in ['suggestion','feature','bug','difficulty','visual','performance','criticism','praise']; }
+    function feedbackStatus(v) { return v in ['received','reviewing','approved','planned','developing','testing','implemented','rejected']; }
+    function validFeedback(d) {
+      return d.keys().hasAll(['uid','category','title','description','module','version','impact','status','priority','revision','implementedVersion','createdAt','updatedAt','historyId'])
+        && d.keys().hasOnly(['uid','category','title','description','module','version','impact','status','priority','revision','implementedVersion','createdAt','updatedAt','historyId'])
+        && shortText(d.uid, 128) && d.uid.size() > 0 && feedbackCategory(d.category)
+        && shortText(d.title, 160) && d.title.size() > 0
+        && shortText(d.description, 8000) && d.description.size() > 0
+        && knownModule(d.module) && shortText(d.version, 64) && d.version.size() > 0
+        && shortText(d.impact, 1000) && feedbackStatus(d.status)
+        && d.priority in ['low','medium','high','critical']
+        && d.revision is int && d.revision >= 1 && shortText(d.implementedVersion, 64)
+        && shortText(d.historyId, 128) && d.historyId.size() > 0
+        && d.createdAt is timestamp && d.updatedAt == request.time;
+    }
+    function feedbackHistoryMatches(id, d) {
+      let h = getAfter(/databases/$(database)/documents/system_feedbacks/$(id)/history/$(d.historyId)).data;
+      return h.actor == request.auth.uid && h.keys().hasAll(d.keys())
+        && h.size() == d.size() + 1 && h.diff(d).affectedKeys().hasOnly(['actor'])
+        && !exists(/databases/$(database)/documents/system_feedbacks/$(id)/history/$(d.historyId));
+    }
+    match /system_feedbacks/{id} {
+      // Transactional create must be able to observe a missing document.
+      allow get: if enabled() && !exists(/databases/$(database)/documents/system_feedbacks/$(id));
+      allow read: if admin() || (enabled() && resource.data.uid == request.auth.uid);
+      allow create: if enabled() && validFeedback(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'received' && request.resource.data.priority == 'medium'
+        && request.resource.data.revision == 1 && request.resource.data.implementedVersion == ''
+        && request.resource.data.createdAt == request.time && feedbackHistoryMatches(id, request.resource.data);
+      allow update: if admin() && validFeedback(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category','status','priority','implementedVersion','revision','updatedAt','historyId'])
+        && request.resource.data.revision == resource.data.revision + 1
+        && feedbackHistoryMatches(id, request.resource.data);
+      allow delete: if false;
+      match /history/{history} {
+        allow read: if admin();
+        allow create: if enabled()
+          && request.resource.data.actor == request.auth.uid
+          && (admin() || getAfter(/databases/$(database)/documents/system_feedbacks/$(id)).data.uid == request.auth.uid)
+          && getAfter(/databases/$(database)/documents/system_feedbacks/$(id)).data.historyId == history
+          && request.resource.data.keys().hasAll(getAfter(/databases/$(database)/documents/system_feedbacks/$(id)).data.keys())
+          && request.resource.data.size() == getAfter(/databases/$(database)/documents/system_feedbacks/$(id)).data.size() + 1
+          && request.resource.data.diff(getAfter(/databases/$(database)/documents/system_feedbacks/$(id)).data).affectedKeys().hasOnly(['actor']);
+        allow update, delete: if false;
+      }
+      match /private/{item} {
+        allow read: if admin();
+        allow create, update: if admin() && validFeedbackPrivate(request.resource.data);
+        allow delete: if false;
+      }
+      match /private_history/{item} {
+        allow read: if admin();
+        allow create: if admin() && validFeedbackPrivate(request.resource.data);
+        allow update, delete: if false;
+      }
+      match /messages/{message} {
+        allow read: if admin() || (enabled() && get(/databases/$(database)/documents/system_feedbacks/$(id)).data.uid == request.auth.uid);
+        allow create: if admin() && exists(/databases/$(database)/documents/system_feedbacks/$(id))
+          && request.resource.data.keys().hasAll(['actor','body','createdAt'])
+          && request.resource.data.keys().hasOnly(['actor','body','createdAt'])
+          && request.resource.data.actor == request.auth.uid
+          && shortText(request.resource.data.body, 8000) && request.resource.data.body.size() > 0
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+    function validFeedbackPrivate(d) {
+      return d.keys().hasOnly(['notes','relatedIds','updatedAt','actor'])
+        && d.actor == request.auth.uid && d.updatedAt == request.time
+        && shortText(d.get('notes', ''), 8000)
+        && d.get('relatedIds', []) is list && d.get('relatedIds', []).size() <= 20;
+    }
+    function validNotification(d) {
+      return d.keys().hasAll(['kind','referenceId','revision','title','read','createdAt'])
+        && d.keys().hasOnly(['kind','referenceId','revision','title','read','createdAt'])
+        && d.kind in ['rating','feedback','feedback_status','feedback_reply']
+        && shortText(d.referenceId, 128) && d.referenceId.size() > 0
+        && d.revision is int && d.revision > 0
+        && shortText(d.title, 200) && d.read == false && d.createdAt == request.time;
+    }
+    function submittedNotification(uid, id, d) {
+      return uid == 'q6VATBOiBVO4aOylefc35S9PrzE2' && (
+        (d.kind == 'rating' && d.referenceId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/system_ratings/$(request.auth.uid)).data.historyId == id
+          && getAfter(/databases/$(database)/documents/system_ratings/$(request.auth.uid)).data.revision == d.revision
+          && getAfter(/databases/$(database)/documents/system_ratings/$(request.auth.uid)).data.updatedAt == request.time)
+        || (d.kind == 'feedback'
+          && getAfter(/databases/$(database)/documents/system_feedbacks/$(d.referenceId)).data.uid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/system_feedbacks/$(d.referenceId)).data.historyId == id
+          && getAfter(/databases/$(database)/documents/system_feedbacks/$(d.referenceId)).data.revision == 1
+          && d.revision == 1
+          && getAfter(/databases/$(database)/documents/system_feedbacks/$(d.referenceId)).data.createdAt == request.time));
+    }
+    match /experience_notifications/{uid}/items/{id} {
+      allow read: if own(uid);
+      allow create: if enabled() && validNotification(request.resource.data)
+        && (admin() || submittedNotification(uid, id, request.resource.data));
+      allow update: if own(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow delete: if false;
+    }
+    function collectionModule(c) {
+      return c == 'work_formats' ? 'formats' : c == 'checklist_formats' ? 'checklists' :
+        c == 'orientacoes' ? 'orientations' : c in ['metrics','metrics_preferences'] ? 'metrics' :
+        c in ['comentarios_edesk','comment_queue'] ? 'comments' : c == 'email_drafts' ? 'emails' :
+        c in ['edesk_operations','edesk_received'] ? 'edesk' : c == 'zendeskTickets' ? 'requests' :
+        c == 'folder_moves' ? 'projects' : 'system';
+    }
+    function allowedCollection(c, write) { return collectionModule(c) == 'system' ? enabled() : module(collectionModule(c), write); }
+    match /users/{uid} {
+      allow read, create, update: if own(uid);
+      allow delete: if own(uid) && deletion();
+      match /{c}/{doc}/{rest=**} {
+        allow read: if own(uid) && !(c in ['projects','completed_projects']) && allowedCollection(c, false);
+        allow create, update: if own(uid) && !(c in ['projects','completed_projects']) && allowedCollection(c, true);
+        allow delete: if own(uid) && deletion() && !(c in ['projects','completed_projects']) && allowedCollection(c, true);
+      }
+      match /{c}/{project} {
+        function projectRead() { return module('projects', false) || module('hours', false) || module('metrics', false) || module('completed', false) || module('requests', false) || module('comments', false) || module('spreadsheets', false) || module('emails', false); }
+        allow read: if own(uid) && c in ['projects','completed_projects'] && projectRead();
+        allow create, update: if own(uid) && c in ['projects','completed_projects'] && module(c == 'projects' ? 'projects' : 'completed', true);
+        allow delete: if own(uid) && deletion() && c in ['projects','completed_projects'] && module(c == 'projects' ? 'projects' : 'completed', true);
+        match /{sub}/{item}/{rest=**} {
+          function subModule() { return sub in ['time_logs','time_entries'] ? 'hours' : sub == 'spreadsheet' ? 'spreadsheets' : 'projects'; }
+          allow read: if own(uid) && c in ['projects','completed_projects'] && module(subModule(), false);
+          allow create, update: if own(uid) && c in ['projects','completed_projects'] && module(subModule(), true);
+          allow delete: if own(uid) && deletion() && c in ['projects','completed_projects'] && module(subModule(), true);
+        }
+      }
     }
   }
 }

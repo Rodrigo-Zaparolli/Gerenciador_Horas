@@ -2,8 +2,13 @@ class IntegrationDownloads {
   const IntegrationDownloads(
       {required this.version,
       required this.updatePath,
-      required this.completePath});
+      required this.completePath, this.displayVersion});
   final String version, updatePath, completePath;
+  final String? displayVersion;
+  String get versionLabel => displayVersion ?? 'v$version';
+
+  /// Rotulo exibido: V01, V02 ou com revisao (V01R1). O numero real continua em `version`.
+  static final displayVersionPattern = RegExp(r'^V[0-9]{2,6}(R[0-9]{1,3})?$');
 
   static IntegrationDownloads? fromJson(dynamic value) {
     if (value is! Map) return null;
@@ -23,6 +28,7 @@ class IntegrationDownloads {
 
     if (!valid(update) || !valid(complete)) return null;
     return IntegrationDownloads(
-        version: version, updatePath: update, completePath: complete);
+        version: version, updatePath: update, completePath: complete,
+        displayVersion: value['displayVersion'] is String && displayVersionPattern.hasMatch(value['displayVersion']) ? value['displayVersion'] : null);
   }
 }

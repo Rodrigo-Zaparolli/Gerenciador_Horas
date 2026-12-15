@@ -12,7 +12,6 @@ import 'package:gerenciador_horas/shared/widgets/redesign_components.dart';
 const themes = [
   AppVisualTheme.light,
   AppVisualTheme.dark,
-  AppVisualTheme.intermediate,
   AppVisualTheme.black,
   AppVisualTheme.petroleum,
   AppVisualTheme.ocean
@@ -37,9 +36,9 @@ void main() {
     BackgroundDecoration.instance.value = true;
     LocalUserState.memory = null;
   });
-  test('six original backgrounds map uniquely, decoration preference is local',
+  test('five original backgrounds map uniquely, decoration preference is local',
       () {
-    expect(themes.map(backgroundAsset).toSet().length, 6);
+    expect(themes.map(backgroundAsset).toSet().length, 5);
     LocalUserState.memory = {};
     BackgroundDecoration.instance.select(false);
     BackgroundDecoration.instance.value = true;

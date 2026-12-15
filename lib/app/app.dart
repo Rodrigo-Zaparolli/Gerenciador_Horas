@@ -7,6 +7,8 @@ import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/features/auth/screens/login_screen.dart';
 
 import 'main_navigation_screen.dart';
+import '../features/admin/account_access_host.dart';
+import '../features/admin/monitoring/usage_monitor_host.dart';
 import '../shared/widgets/writing_review.dart';
 import '../data/services/web_release_monitor.dart';
 import 'package:gerenciador_horas/data/services/edesk_integration.dart';
@@ -55,7 +57,9 @@ class GerenciadorHorasApp extends StatelessWidget {
               themeAnimationDuration: Duration.zero,
               builder: (context, child) => AppearanceScope(
                 controller: AppAppearance.instance,
-                child: WritingReviewScope(child: child ?? const SizedBox.shrink()),
+                child:
+                    UsageMonitorHost(child: WritingReviewScope(
+                      child: child ?? const SizedBox.shrink())),
               ),
 
               // ==========================================================
@@ -152,7 +156,9 @@ class _UpdateCheckerState extends State<_UpdateChecker> {
         // ========================================================
 
         if (snapshot.hasData && snapshot.data != null) {
-          return const WebReleaseMonitor(child: MainNavigationScreen());
+          return AccountAccessHost(
+              key: ValueKey(snapshot.data!.uid),
+              child: const WebReleaseMonitor(child: MainNavigationScreen()));
         }
 
         // ========================================================

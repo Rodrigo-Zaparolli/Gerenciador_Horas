@@ -44,7 +44,7 @@ class _IntegrationDownloadPanelState extends State<IntegrationDownloadPanel> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Integração E-Desk v${widget.downloads.version}',
+                  Text('Integração E-Desk ${widget.downloads.versionLabel}',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   const Text(

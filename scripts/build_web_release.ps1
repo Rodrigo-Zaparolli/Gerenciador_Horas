@@ -24,7 +24,7 @@ try {
     $manifestPath = Join-Path $projectDirectory 'build\web\web-release.json'
     # Never let a previous manifest become an offline resource of this release.
     if (Test-Path -LiteralPath $manifestPath) { Remove-Item -LiteralPath $manifestPath }
-    & $FlutterPath build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --dart2js-optimization=O2 "--dart-define=WEB_RELEASE=$releaseIdentifier" "--base-href=$BaseHref" "--dart-define=PERSONAL_PILOT=$($PersonalPilot.IsPresent.ToString().ToLower())"
+    & $FlutterPath build web --dart-define=ADMIN_ACCESS_ENABLED=true --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --dart2js-optimization=O2 "--dart-define=WEB_RELEASE=$releaseIdentifier" "--dart-define=APP_DISPLAY_VERSION=$($integrationRelease.displayVersion)" "--base-href=$BaseHref" "--dart-define=PERSONAL_PILOT=$($PersonalPilot.IsPresent.ToString().ToLower())"
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar: nenhuma nova versão deve ser publicada.' }
     # A query parameter can still reuse an old installer in intermediary caches.
     # Put the package version in the actual filename used by the download page.
@@ -49,6 +49,7 @@ try {
         changes = @($releaseNotes.changes)
         integration = @{
             version = $packageNumber
+            displayVersion = $integrationRelease.displayVersion
             updateUrl = "/downloads/$updatePackageName"
             completeUrl = "/downloads/$fullPackageName"
         }

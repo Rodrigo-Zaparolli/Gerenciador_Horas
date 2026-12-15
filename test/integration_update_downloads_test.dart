@@ -11,6 +11,22 @@ Map<String, dynamic> metadata(String version) => {
     };
 
 void main() {
+  test('display label accepts V01, V02 and revisions like V01R1 only', () {
+    for (final label in ['V01', 'V02', 'V01R1', 'V12R10', 'V000123R999']) {
+      final parsed = IntegrationDownloads.fromJson(
+          {...metadata('99'), 'displayVersion': label});
+      expect(parsed?.versionLabel, label, reason: label);
+      expect(parsed?.version, '99');
+    }
+    for (final label in [
+      'V1', 'V01R', 'V01R1000', 'v01r1', 'V01R1 ', 'V01-R1', 'V01R1<b>', '', 'R1', 'V0000001'
+    ]) {
+      final parsed = IntegrationDownloads.fromJson(
+          {...metadata('99'), 'displayVersion': label});
+      expect(parsed?.versionLabel, 'v99', reason: 'rotulo invalido: $label');
+    }
+    expect(IntegrationDownloads.fromJson(metadata('99'))?.versionLabel, 'v99');
+  });
   test('download metadata follows current and future native versions', () {
     for (final version in ['49', '50', '105']) {
       final parsed = IntegrationDownloads.fromJson(metadata(version));

@@ -13,6 +13,58 @@ from edesk_adv import validate_adv_request, create_work, save_and_confirm_work
 
 
 class AdvWorkTest(unittest.TestCase):
+    def test_work_filter_accepts_visible_link_image_and_delayed_postback(self):
+        from edesk_adv import existing_work
+        from playwright.sync_api import sync_playwright
+        os.environ['PLAYWRIGHT_BROWSERS_PATH'] = str(ROOT / 'python/ms-playwright')
+        controls = [
+            '<a href="#" onclick="window.searched++;return false">Localizar</a>',
+            '<input type="image" alt="Localizar" onclick="window.searched++;return false">',
+            '<button title="Localizar" onclick="window.searched++"><img alt="Localizar"></button>',
+            '<input type="submit" value="Localizar" onclick="window.searched++">',
+        ]
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for action in controls:
+                    with self.subTest(action=action):
+                        page.set_content('''<script>window.searched=0;</script>
+                            <button style="display:none">Localizar</button>
+                            <button onclick="window.wrong=true">Localizar</button>
+                            <div id="cph1_rpvTrabalhos">
+                            <select><option>Todas as situações</option></select>
+                            <table><tr><td>Atendente</td><td><input id="att"></td></tr></table>'''
+                            + action + '''<table id="cph1_gvwTra"><tr>
+                            <th>Tipo de Trabalho</th><th>Equipe de Trabalho</th><th>Assunto</th>
+                            </tr></table></div>''')
+                        with patch('edesk_conferencia.show_works'):
+                            self.assertIsNone(existing_work(page, 'Finalizada'))
+                        self.assertEqual(page.evaluate('window.searched'), 1)
+                        self.assertIsNone(page.evaluate('window.wrong'))
+                page.set_content('''<script>window.searched=0;window.busy=true;
+                    window.Sys={WebForms:{PageRequestManager:{getInstance:()=>({get_isInAsyncPostBack:()=>window.busy})}}};
+                    setTimeout(()=>{document.querySelector('#actions').innerHTML='<a href="#" onclick="window.searched++;return false">Localizar</a>';window.busy=false},200);
+                    </script><div id="cph1_rpvTrabalhos">
+                    <select><option>Todas as situações</option></select>
+                    <table><tr><td>Atendente</td><td><input id="att"></td></tr></table>
+                    <div id="actions"></div><table id="cph1_gvwTra"><tr>
+                    <th>Tipo de Trabalho</th><th>Equipe de Trabalho</th><th>Assunto</th>
+                    </tr></table></div>''')
+                with patch('edesk_conferencia.show_works'):
+                    self.assertIsNone(existing_work(page, 'Finalizada'))
+                self.assertEqual(page.evaluate('window.searched'), 1)
+                page.set_content('''<script>window.searched=0;</script>
+                    <select><option>Todas as situações</option></select>
+                    <table><tr><td>Atendente</td><td><input id="att"></td></tr></table>
+                    <div id="cph1_rpvTrabalhos"><button onclick="window.searched++">Localizar</button>
+                    <a onclick="window.searched++">Localizar</a></div>''')
+                with patch('edesk_conferencia.show_works'), self.assertRaisesRegex(RuntimeError, 'única'):
+                    existing_work(page, 'Finalizada')
+                self.assertEqual(page.evaluate('window.searched'), 0)
+            finally:
+                browser.close()
+
     def test_attendant_filter_clear_variants_and_fail_closed(self):
         from edesk_adv import existing_work
         from playwright.sync_api import sync_playwright

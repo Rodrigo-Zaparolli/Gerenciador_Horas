@@ -442,6 +442,6 @@ if __name__ == '__main__':
         print(f'conferencia_failed id={diagnostic} type={type(error).__name__}', file=sys.stderr, flush=True)
         print(json.dumps({'ok': False, 'operation': 'conferencia',
             'errorCode': getattr(error, 'code', 'consultation_failed'), 'diagnosticId': diagnostic,
-            'message': (str(error) if isinstance(error, AuditLookupError) else
+            'message': (str(error) if isinstance(error, AuditLookupError) or str(getattr(error, 'code', '')).startswith('auth_') else
                         'A consulta ao E-Desk falhou. Informe o codigo de diagnostico para identificar a etapa.') + f' Diagnostico: {diagnostic}.'}), flush=True)
         sys.exit(1)

@@ -34,6 +34,8 @@ SCRIPTS = {
     "conferencia": "edesk_conferencia.py",
     "recebidos": "edesk_recebidos.py",
     "adv": "edesk_adv.py",
+    "finalizar": "edesk_finalizar.py",
+    "mensal": "edesk_mensal.py",
     "ns-interno": "edesk_ns_interno.py",
 }
 DEFAULT_ORIGINS = {
@@ -163,8 +165,11 @@ def health_check():
                     "requestTitleImport": True,
                     "requestHeaderTitleRead": True,
                     "requestMetadataImport": True,
+                    "openRequestById": LOCAL_MODE,
                     "verifiedPhaseTargets": True,
                     "advWorkCreate": LOCAL_MODE,
+                    "workFinish": LOCAL_MODE,
+                    "monthlyWorkCreate": LOCAL_MODE,
                     "internalNsCreate": LOCAL_MODE,
                     "pluginDocumentationCreate": LOCAL_MODE,
                     "workInbox": True,
@@ -174,6 +179,7 @@ def health_check():
                     "browserVisible": LOCAL_MODE,
                     "sharePointBrowserNames": LOCAL_MODE,
                     "zendeskWorkflow": LOCAL_MODE,
+                    "adminAccessEnforcement": __import__('local_edesk.account_authorization', fromlist=['enabled']).enabled(),
                     "busy": automation_lock.locked(), "nativeFiles": LOCAL_MODE and os.name == 'nt',
                     'excelMirror': 'preview' in native.get('nativeActions', []), **native})
 
@@ -204,11 +210,22 @@ def _authenticated_user(*, pairing=False):
             503,
         )
 
+    try:
+        from local_edesk.account_authorization import denied_for
+        denial = denied_for(user, token, request.path, request.get_json(silent=True), local=LOCAL_MODE)
+        if denial:
+            return None, (jsonify({'message': denial}), 403)
+    except Exception:
+        app.logger.warning('Account access policy could not be verified.')
+        return None, (jsonify({'message': 'Nao foi possivel conferir suas permissoes. Tente novamente.'}), 503)
     return user, None
 
 
 from local_edesk.zendesk_routes import register as register_zendesk_routes
 register_zendesk_routes(app, _authenticated_user, LOCAL_MODE, APP_ROOT)
+
+from cloud_run.admin_routes import register as register_admin_routes
+register_admin_routes(app, _authenticated_user, LOCAL_MODE)
 
 
 @app.post('/api/local-files')
@@ -430,6 +447,22 @@ def _validate_automation_request(action: str, data: object, send: object):
             validate_request(data)
         except ValueError as error:
             return str(error)
+    elif action == 'finalizar':
+        if not LOCAL_MODE or send is not True:
+            return 'A finalização exige integração local e confirmação.'
+        from edesk_bot.edesk_finalizar import validate_finish_request
+        try:
+            validate_finish_request(data)
+        except ValueError as error:
+            return str(error)
+    elif action == 'mensal':
+        if not LOCAL_MODE or send is not True:
+            return 'O trabalho mensal exige integração local e confirmação.'
+        from edesk_bot.edesk_mensal import validate_monthly_request
+        try:
+            validate_monthly_request({**data, 'enviar': send})
+        except ValueError as error:
+            return str(error)
     elif action == 'adv':
         if not LOCAL_MODE:
             return 'A criação de trabalho ADV exige a integração local.'
@@ -573,6 +606,38 @@ def finish_comment_batch():
         from local_edesk import comment_batch_browser
         closed = comment_batch_browser.finish(user['sub'])
         return jsonify({'closed': closed, 'confirmed': True})
+    finally:
+        automation_lock.release()
+
+
+@app.post('/api/edesk/open-request')
+def open_edesk_request():
+    user, error = _authenticated_user()
+    if error is not None:
+        return error
+    if not LOCAL_MODE:
+        return _failure('Abrir solicitacao exige a integracao local atualizada.', 400)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return _failure('Dados invalidos.', 400)
+    data = body.get('request')
+    from local_edesk import request_browser
+    try:
+        request_browser.validate_request({**data, 'enviar': body.get('enviar')}
+            if isinstance(data, dict) else data)
+    except ValueError as error:
+        return _failure(str(error), 400)
+    validation = _validate_automation_request('open-request', data, body.get('enviar'))
+    if validation:
+        return _failure(validation, 400)
+    if not automation_lock.acquire(blocking=False):
+        return _failure('Aguarde a operacao E-Desk em andamento terminar.', 409)
+    try:
+        result = request_browser.execute(user['sub'], _local_browser_profile(user['sub'], data),
+            {**data, 'enviar': False})
+        return jsonify(result), 200 if result.get('confirmed') is True else 502
+    except Exception:
+        return _failure('Nao foi possivel abrir a solicitacao. Confira a janela da integracao e tente novamente.', 502)
     finally:
         automation_lock.release()
 
@@ -726,7 +791,7 @@ def run_edesk_automation(action: str):
                 except (OSError, ValueError):
                     pass
             uncertain = journal.finish(uid, keys, events_file) if keys else 0
-            result = _last_json_object(stdout) if action in {"fases", "percentual", "comentarios", "horas", "conferencia", "recebidos", "adv", "ns-interno"} else None
+            result = _last_json_object(stdout) if action in {"fases", "percentual", "comentarios", "horas", "conferencia", "recebidos", "adv", "mensal", "ns-interno", "finalizar"} else None
             if keys:
                 states = journal.states(uid)
                 verified = sum(states.get(key) == 'confirmed' for key in keys)
@@ -751,7 +816,7 @@ def run_edesk_automation(action: str):
                     process.returncode,
                 )
                 return _failure(
-                    result['message'] if action in {'horas', 'conferencia', 'recebidos', 'adv', 'comentarios', 'fases', 'ns-interno'} and result
+                    result['message'] if action in {'horas', 'conferencia', 'recebidos', 'adv', 'mensal', 'comentarios', 'fases', 'ns-interno', 'finalizar'} and result
                         and (result.get('operation') == action or (action == 'fases' and 'operation' not in result))
                         and isinstance(result.get('message'), str) else _automation_failure_message(stdout + "\n" + _stderr),
                     502,
@@ -767,12 +832,14 @@ def run_edesk_automation(action: str):
                 return _failure('A integração não confirmou a porcentagem. Confira o comentário no E-Desk e use Enviar só % para não duplicá-lo.',
                     502, json.dumps(result, ensure_ascii=False) if result else '')
 
-            if action in {"fases", "percentual", "conferencia", "recebidos", "adv", "ns-interno"} and (
+            if action in {"fases", "percentual", "conferencia", "recebidos", "adv", "mensal", "ns-interno", "finalizar"} and (
                 result is None or result.get("ok") is not True
                 or (action == 'percentual' and result.get('operation') != 'percentual')
                 or (action == 'conferencia' and (result.get('operation') != 'conferencia' or not isinstance(result.get('rows'), list)))
                 or (action == 'recebidos' and (result.get('operation') != 'recebidos' or not isinstance(result.get('rows'), list)))
+                or (action == 'mensal' and (result.get('operation') != 'mensal' or not str(result.get('workId', '')).isdigit() or str(result.get('solicitacao', '')) != str(data.get('solicitacao', '')) or result.get('attendant') != data.get('attendant', '').strip() or result.get('activity') != data.get('activity')))
                 or (action == 'adv' and (result.get('operation') != 'adv' or not str(result.get('workId', '')).isdigit()))
+                or (action == 'finalizar' and (result.get('operation') != 'finalizar' or result.get('finished') is not True or str(result.get('solicitacao', '')) != str(data.get('solicitacao', '')).strip() or str(result.get('workId', '')) != str(data.get('idTrabalho', '')).strip()))
                 or (action == 'ns-interno' and (result.get('operation') != 'ns-interno' or not re.fullmatch(r'\d{5,12}', str(result.get('requestId', '')))))
             ):
                 message = (

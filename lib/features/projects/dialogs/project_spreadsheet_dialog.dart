@@ -21,6 +21,7 @@ import 'workbook_sheet_dialog.dart';
 import 'spreadsheet_dialog_chrome.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/pilot_feature_access.dart';
 import '../../../data/services/native_local_files_service.dart';
 import '../../../data/services/firebase_service.dart';
@@ -1476,7 +1477,31 @@ class _ProjectSpreadsheetDialogState extends State<ProjectSpreadsheetDialog> {
                             hiddenPasswords.add(key);
                           }
                         }))
-                : null,
+                : label.toLowerCase() == 'materiais da implantação'
+                    ? IconButton(
+                        tooltip: 'Abrir pasta do cliente no SharePoint',
+                        icon: const Icon(Icons.open_in_new_outlined),
+                        onPressed: () async {
+                          final uri = Uri.tryParse(current(field).toString().trim());
+                          if (uri == null ||
+                              !['https', 'http'].contains(uri.scheme) ||
+                              uri.host.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Informe um link válido para abrir a pasta.')));
+                            return;
+                          }
+                          try {
+                            final opened = await launchUrl(uri,
+                                mode: LaunchMode.externalApplication,
+                                webOnlyWindowName: '_blank');
+                            if (!opened) throw StateError('Link não aberto');
+                          } catch (_) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Não foi possível abrir a pasta. Confira o link e tente novamente.')));
+                          }
+                        })
+                    : null,
             helperText: calculatedEmails.containsKey(keyOf(field))
                 ? 'E-mail do cadastro. A fórmula do Excel será conferida ao salvar.'
                 : field['readOnly'] == true
@@ -1492,7 +1517,7 @@ class _ProjectSpreadsheetDialogState extends State<ProjectSpreadsheetDialog> {
   Widget entry() {
     final fields = (data!['fields'] as List)
         .cast<Map<String, dynamic>>()
-        .where((f) => f['timeline'] != true && f['stagePeriod'] == null)
+        .where((f) => f['timeline'] != true && f['timelineTime'] != true && f['stagePeriod'] == null)
         .toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
       Padding(

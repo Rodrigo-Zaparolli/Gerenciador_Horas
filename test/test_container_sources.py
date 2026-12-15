@@ -47,6 +47,7 @@ root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
 sys.path.insert(0, str(root / 'edesk_bot'))
 os.environ['EDESK_LOCAL_MODE'] = 'false'
+os.environ.setdefault('GERENCIADOR_ADMIN_ACCESS_ENABLED', 'false')  # testes nunca consultam o Firestore real
 os.environ['EDESK_CENTRAL_MODE'] = 'false'
 os.environ['EDESK_DATA_DIR'] = str(root / 'runtime')
 # Docker installs Firebase Admin; model it here without credentials or network.

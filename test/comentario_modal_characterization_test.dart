@@ -173,4 +173,150 @@ void main() {
         findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  Future<void> openHistory(WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 0.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.physicalSize = const Size(1000, 1000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Hist\u00f3rico do projeto').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Hist\u00f3rico de coment\u00e1rios'), findsOneWidget);
+  }
+
+  void seedHistory() {
+    const path = 'users/visual-fixture/projects/2265173/comentarios_edesk/history-test';
+    database.documents[path] = {
+      'comentario': 'History fixture content',
+      'usuario': 'History fixture author',
+      'status': 'Pendente', 'tipoComentario': 'Externo', 'percentualRealizado': 35,
+    };
+    addTearDown(() => database.documents.remove(path));
+  }
+
+  testWidgets('history search filters by text and author without writing', (tester) async {
+    seedHistory();
+    await _openModal(tester);
+    await openHistory(tester);
+    final history = find.byType(Dialog).last;
+    final search = find.descendant(of: history, matching: find.byType(TextField));
+    await tester.enterText(search, 'not present');
+    await tester.pumpAndSettle();
+    expect(find.text('Nenhum coment\u00e1rio encontrado.'), findsOneWidget);
+    await tester.enterText(search, 'fixture author');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: history, matching: find.text('History fixture content')), findsWidgets);
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final action in ['Editar', 'Reutilizar']) {
+    testWidgets('history $action restores text without writing', (tester) async {
+      seedHistory();
+      await _openModal(tester, initialText: 'Previous editor text');
+      await openHistory(tester);
+      await tester.tap(find.descendant(of: find.byType(Dialog).last,
+          matching: find.byType(PopupMenuButton<String>)).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Hist\u00f3rico de coment\u00e1rios'), findsNothing);
+      final editor = tester.widget<quill.QuillEditor>(find.byType(quill.QuillEditor).first);
+      expect(editor.controller.document.toPlainText(), contains('History fixture content'));
+      expect(editor.controller.document.toPlainText(), isNot(contains('Previous editor text')));
+      expect(database.writes, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('history deletion requests confirmation and cancel does not write', (tester) async {
+    seedHistory();
+    await _openModal(tester);
+    await openHistory(tester);
+    await tester.tap(find.descendant(of: find.byType(Dialog).last,
+        matching: find.byType(PopupMenuButton<String>)).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Excluir').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Deseja realmente excluir este coment\u00e1rio?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancelar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Hist\u00f3rico de coment\u00e1rios'), findsOneWidget);
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<Finder> openPanel(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Hist\u00f3rico do projeto').first);
+    await tester.pumpAndSettle();
+    final panel = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_CommentHistoryPanel');
+    expect(panel, findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    return panel;
+  }
+
+  testWidgets('wide history search filters without opening another dialog', (tester) async {
+    seedHistory();
+    await _openModal(tester);
+    final panel = await openPanel(tester);
+    final search = find.descendant(of: panel, matching: find.byType(TextField));
+    await tester.enterText(search, 'not present');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: panel, matching: find.text('Nenhum coment\u00e1rio encontrado.')), findsOneWidget);
+    await tester.enterText(search, 'fixture author');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: panel, matching: find.text('History fixture content')), findsOneWidget);
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final action in ['Editar', 'Reutilizar']) {
+    testWidgets('wide history $action restores editor and keeps panel open', (tester) async {
+      seedHistory();
+      await _openModal(tester, initialText: 'Previous editor text');
+      final panel = await openPanel(tester);
+      await tester.tap(find.descendant(of: panel, matching: find.byType(PopupMenuButton<String>)).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action).last);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      final editor = tester.widget<quill.QuillEditor>(find.byType(quill.QuillEditor).first);
+      expect(editor.controller.document.toPlainText(), contains('History fixture content'));
+      expect(editor.controller.document.toPlainText(), isNot(contains('Previous editor text')));
+      expect(database.writes, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('wide history deletion confirmation can be canceled without writing', (tester) async {
+    seedHistory();
+    await _openModal(tester);
+    final panel = await openPanel(tester);
+    await tester.tap(find.descendant(of: panel, matching: find.byType(PopupMenuButton<String>)).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Excluir').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Deseja realmente excluir este coment\u00e1rio?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancelar').last);
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reopening creates a fresh editor without leaking previous session text', (tester) async {
+    await _openModal(tester);
+    final first = tester.widget<quill.QuillEditor>(find.byType(quill.QuillEditor).first).controller;
+    first.replaceText(0, 0, 'Previous session content', const TextSelection.collapsed(offset: 24));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Fechar').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    final second = tester.widget<quill.QuillEditor>(find.byType(quill.QuillEditor).first).controller;
+    expect(identical(first, second), isFalse);
+    expect(second.document.toPlainText(), isNot(contains('Previous session content')));
+    expect(database.writes, 0);
+    expect(tester.takeException(), isNull);
+  });
 }

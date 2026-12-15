@@ -1,81 +1,29 @@
+import 'project_deadline.dart';
 import 'project_model.dart';
 
 class DeadlineAlert {
   static List<DeadlineAlert> collect(
       List<ProjectModel> projects, DateTime now) {
-    final today = DateTime(now.year, now.month, now.day);
-
-    final List<DeadlineAlert> alertItems = [];
-
-    for (var project in projects) {
-      if (project.subTasks != null && project.subTasks!.isNotEmpty) {
-        for (var task in project.subTasks!) {
-          // Se o status for TRAB_FIM, ignora este item.
-          if (task.status == 'TRAB_FIM') {
-            continue;
-          }
-
-          final planEnd = task.planEnd ?? task.startDate;
-
-          final normalizedEnd =
-              DateTime(planEnd.year, planEnd.month, planEnd.day);
-
-          final differenceDays = normalizedEnd.difference(today).inDays;
-
-          // Exibe atrasados ou os que vencem nos próximos 5 dias.
-          if (differenceDays <= 5) {
-            alertItems.add(
-              DeadlineAlert(
-                id: project.id,
-                id2: task.subId,
-                client: project.client,
-                serviceType: project.serviceType,
-                stage: task.stage,
-                planStart: task.planStart ?? task.startDate,
-                planEnd: planEnd,
-                status: task.status,
-                differenceDays: differenceDays,
-              ),
-            );
-          }
-        }
-      } else {
-        // Se o projeto principal estiver concluído, ignora.
-        if (project.status == 'TRAB_FIM') {
-          continue;
-        }
-
-        final planEnd = project.startDate;
-
-        final normalizedEnd =
-            DateTime(planEnd.year, planEnd.month, planEnd.day);
-
-        final differenceDays = normalizedEnd.difference(today).inDays;
-
-        if (differenceDays <= 5) {
-          alertItems.add(
-            DeadlineAlert(
-              id: project.id,
-              id2: project.id2,
-              client: project.client,
-              serviceType: project.serviceType,
-              stage: project.stage,
-              planStart: project.startDate,
-              planEnd: planEnd,
-              status: project.status,
-              differenceDays: differenceDays,
-            ),
-          );
-        }
-      }
+    final items = <DeadlineAlert>[];
+    for (final deadline in projectDeadlines(projects)) {
+      if (deadline.project.status == 'TRAB_FIM' || deadline.completed) continue;
+      final days = deadline.days(now);
+      // Only actual end dates qualify; a start date is not a deadline.
+      if (days == null || deadline.state(now) == DeadlineState.future) continue;
+      items.add(DeadlineAlert(
+        id: deadline.project.id,
+        id2: deadline.task?.subId ?? deadline.project.id2,
+        client: deadline.project.client,
+        serviceType: deadline.project.serviceType,
+        stage: deadline.stage,
+        planStart: deadline.start,
+        planEnd: deadline.end!,
+        status: deadline.task?.status ?? deadline.project.status,
+        differenceDays: days,
+      ));
     }
-
-    // Mais atrasados primeiro.
-    alertItems.sort(
-      (a, b) => a.differenceDays.compareTo(b.differenceDays),
-    );
-
-    return alertItems;
+    items.sort((a, b) => a.differenceDays.compareTo(b.differenceDays));
+    return items;
   }
 
   final String id;

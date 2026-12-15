@@ -37,6 +37,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Outro cliente'), findsOneWidget);
     expect(find.text('900002'), findsOneWidget);
+    // Details and cancelled destructive actions must not change stored records.
+    await tester.ensureVisible(find.byTooltip('Visualizar trabalho').first);
+    await tester.tap(find.byTooltip('Visualizar trabalho').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Trabalho finalizado'), findsOneWidget);
+    await tester.tap(find.text('Fechar'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Reabrir trabalho').first);
+    await tester.tap(find.byTooltip('Reabrir trabalho').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Reabrir trabalho?'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Excluir do hist\u00f3rico').first);
+    await tester.tap(find.byTooltip('Excluir do hist\u00f3rico').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.text('900002'), findsOneWidget);
+    expect(find.text('Outro cliente'), findsOneWidget);
     expect(db.writes, 0);
+    expect(tester.takeException(), isNull);
   });
 }

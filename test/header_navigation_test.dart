@@ -5,6 +5,33 @@ import 'package:gerenciador_horas/shared/widgets/adaptive_header_navigation.dart
 import 'package:gerenciador_horas/data/services/user_cache.dart';
 
 void main() {
+  testWidgets('task search remains available after moving project search',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    UserCache()
+      ..carregado = true
+      ..userName = 'Teste';
+    addTearDown(() => UserCache().limparCache());
+    String query = '';
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            appBar: Cabecalho(
+      selectedIndex: 5,
+      onSelectTab: (_) {},
+      searchQuery: '',
+      onSearchChanged: (value) => query = value,
+      userName: 'Teste',
+    ))));
+    await tester.pumpAndSettle();
+    expect(MediaQuery.of(tester.element(find.byType(Cabecalho))).size.width, 1366);
+    expect(tester.widget<Cabecalho>(find.byType(Cabecalho)).selectedIndex, 5);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'cliente');
+    expect(query, 'cliente');
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Mantém nomes completos e todas as abas na mesma rolagem',
       (tester) async {
     final labels = List.generate(8, (i) => 'Nome completo aba $i');
@@ -93,7 +120,11 @@ void main() {
           'Check List': 6,
           'Solicitações': 7,
         };
-        expect(tester.widget<AdaptiveHeaderNavigation>(find.byType(AdaptiveHeaderNavigation)).labels,
+        expect(
+            tester
+                .widget<AdaptiveHeaderNavigation>(
+                    find.byType(AdaptiveHeaderNavigation))
+                .labels,
             destinations.keys.toList());
         expect(request, findsOneWidget);
         for (var attempt = 0;
@@ -110,8 +141,10 @@ void main() {
               findsOneWidget);
         }
         final requestRect = tester.getRect(request);
-        final searchRect = tester.getRect(find.byType(TextField));
-        expect(requestRect.right, lessThanOrEqualTo(searchRect.left));
+        expect(find.byType(TextField), findsNothing);
+        final actionsRect = tester.getRect(find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == 'ThemeToggleButton'));
+        expect(requestRect.right, lessThanOrEqualTo(actionsRect.left));
         expect(requestRect.width, greaterThanOrEqualTo(36));
         if (find.byTooltip('Próximas abas').evaluate().isNotEmpty) {
           final position = tester

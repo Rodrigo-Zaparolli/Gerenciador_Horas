@@ -55,14 +55,17 @@ void main() {
       ))));
       await tester.pumpAndSettle();
       expect(queries, 0);
+      await tester.ensureVisible(find.text('Buscar no E-Desk'));
       await tester.tap(find.text('Buscar no E-Desk'));
       await tester.pumpAndSettle();
       expect(queries, 0);
       await tester.enterText(find.byType(TextField), '2265173/3');
+      await tester.ensureVisible(find.text('Buscar no E-Desk'));
       await tester.tap(find.text('Buscar no E-Desk'));
       await tester.pumpAndSettle();
       expect(queries, 0);
       await tester.enterText(find.byType(TextField), ' 2265173 ');
+      await tester.ensureVisible(find.text('Buscar no E-Desk'));
       await tester.tap(find.text('Buscar no E-Desk'));
       await tester.pumpAndSettle();
       expect(queries, 1);
@@ -125,6 +128,7 @@ void main() {
       ))));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '2265173');
+      await tester.ensureVisible(find.text('Buscar no E-Desk'));
       await tester.tap(find.text('Buscar no E-Desk'));
       await tester.pumpAndSettle();
       expect(find.byType(ReceivedWorkReview), findsNothing);

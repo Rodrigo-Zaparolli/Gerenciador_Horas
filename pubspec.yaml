@@ -164,7 +164,10 @@ flutter:
           style: italic
 
   assets:
+    # Includes the Prism Signature Collection backgrounds.
     - assets/backgrounds/
+    - assets/backgrounds/theme_prism_obsidian.webp
+    - assets/backgrounds/theme_arctic_prism.webp
     - assets/fonts/
     - assets/images/beta_hologram.png
     - assets/images/Logo_H.png

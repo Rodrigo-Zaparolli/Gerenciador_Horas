@@ -54,7 +54,8 @@ class _DashboardAlertsModalState extends State<DashboardAlertsModal> {
   _AlertOrder order = _AlertOrder.urgency;
   bool deadlinesExpanded = true, commentsExpanded = true;
   Color get accent =>
-      AppPalette.dark ? const Color(0xFF22D3EE) : AppPalette.primary;
+      AppPalette.prism?.readablePrimary ??
+      (AppPalette.dark ? const Color(0xFF22D3EE) : AppPalette.primary);
   int get overdueCount =>
       _deadlines.where((e) => e.differenceDays < 0).length +
       _updates.where((e) => e.overdueDays > 0).length;
@@ -325,7 +326,8 @@ class _DashboardAlertsModalState extends State<DashboardAlertsModal> {
                         overdue: entry.differenceDays < 0,
                         accent: accent,
                         label: 'Ver na central',
-                        onAction: () => Navigator.pop(context, 'alerts'))
+                        onAction: () => Navigator.pop(
+                            context, 'work:${entry.id}:${entry.id2}'))
                 ]),
           if (updates.isNotEmpty)
             AlertCategory(
@@ -348,7 +350,8 @@ class _DashboardAlertsModalState extends State<DashboardAlertsModal> {
                         overdue: entry.overdueDays > 0,
                         accent: accent,
                         label: 'Comentar',
-                        onRecordExternal: () => Navigator.pop(context, 'external:${entry.project.id}'),
+                        onRecordExternal: () => Navigator.pop(
+                            context, 'external:${entry.project.id}'),
                         onAction: () => Navigator.pop(
                             context, 'comment:${entry.project.id}'))
                 ]),
@@ -399,7 +402,8 @@ class _DashboardAlertsModalState extends State<DashboardAlertsModal> {
                       ? const Size(112, 36)
                       : const Size(0, 36),
                   backgroundColor: accent,
-                  foregroundColor: const Color(0xFF00101E),
+                  foregroundColor: AppPalette.prism != null
+                      ? AppPalette.foregroundOn(accent) : const Color(0xFF00101E),
                   textStyle: TextStyle(
                       fontSize:
                           MediaQuery.sizeOf(context).width >= 1000 ? 14 : 14,
@@ -425,9 +429,9 @@ class _DashboardAlertsModalState extends State<DashboardAlertsModal> {
     AppAppearance.watch(context);
     final size = MediaQuery.sizeOf(context);
     return Dialog(
-      backgroundColor: AppPalette.dark
+      backgroundColor: AppPalette.prism?.surface ?? (AppPalette.dark
           ? Color.lerp(AppPalette.surface, const Color(0xFF00101E), .65)
-          : AppPalette.surface,
+          : AppPalette.surface),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),

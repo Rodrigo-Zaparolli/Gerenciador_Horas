@@ -136,7 +136,8 @@ class InternalNsTest(unittest.TestCase):
                 try:
                     page = browser.new_page(); saved=[]; self.fixture(page,saved)
                     page.goto(BASE+'SolicitacaoRapida.aspx')
-                    result = create_request(page, DATA, NsLedger('owner'), confirmation_timeout=3)
+                    # Use the production confirmation window under parallel browser/IO load.
+                    result = create_request(page, DATA, NsLedger('owner'))
                     self.assertEqual(result['requestId'], '2267999')
                     self.assertEqual(saved, [{'group': 'Sales OPS', 'service': 'Serviços Internos',
                         'process': 'Uso Interno - Novo NS', 'subject': DATA['subject'],

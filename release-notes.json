@@ -1,7 +1,6 @@
 {
   "changes": [
-    "Calendario de trabalho simplificado: ferias sem categorias, com edicao dos periodos existentes.",
-    "Dois calendarios para inicio e termino, com digitacao DDMMYYYY e formatacao automatica das datas.",
-    "Contagem de dias uteis compartilhada com o planejamento anual, sem descontar ferias sobrepostas duas vezes."
+    "Envio de horas ao E-Desk permite descritivo vazio, mantendo a validacao da tarefa e dos horarios.",
+    "Horas sem descritivo preservam o texto de trabalho realizado que ja existe no E-Desk."
   ]
 }

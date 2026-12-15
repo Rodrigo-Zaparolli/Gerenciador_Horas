@@ -841,10 +841,9 @@ class TarefasScreenState extends State<TarefasScreen> {
           .toList();
       for (final draft in draftsSelecionados) {
         if (draft.taskName.trim().isEmpty ||
-            draft.description.trim().isEmpty ||
             _calcularMinutos(draft.startTime, draft.endTime) <= 0) {
           throw EdeskException(
-              'Revise a tarefa, o descritivo e o horário de ${_referenciaEdesk(draft.log)} antes de enviar.');
+              'Revise a tarefa e o horário de ${_referenciaEdesk(draft.log)} antes de enviar.');
         }
       }
       final Map<String, List<_EdeskDraft>> grupos = {};

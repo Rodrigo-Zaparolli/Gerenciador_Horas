@@ -1,9 +1,11 @@
+import 'billing_workdays_dialog.dart';
+import '../../domain/models/billing_work_calendar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_visuals.dart';
 import '../../domain/models/monthly_billing_plan.dart';
 import '../../domain/models/work_duration.dart';
+import '../../core/platform/local_user_state.dart';
 
 class MonthlyBillingRhythm extends StatefulWidget {
   const MonthlyBillingRhythm(
@@ -16,6 +18,8 @@ class MonthlyBillingRhythm extends StatefulWidget {
       required this.activeDays,
       required this.dailyCapacityMinutes,
       this.compact = false,
+      this.userId,
+      this.onWorkdaysChanged,
       required this.color});
   final DateTime month, now;
   final int goalMinutes,
@@ -25,67 +29,73 @@ class MonthlyBillingRhythm extends StatefulWidget {
       dailyCapacityMinutes;
   final Color color;
   final bool compact;
+  final String? userId;
+  final VoidCallback? onWorkdaysChanged;
   @override
   State<MonthlyBillingRhythm> createState() => _MonthlyBillingRhythmState();
 }
 
 class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
   int? overrideDays;
+  BillingWorkCalendar _calendar = const BillingWorkCalendar();
+  static const _preference = 'metrics.billing.workdays';
+  final Map<String, int> _monthlyDays = {};
+  String get _monthKey => '${widget.month.year}-${widget.month.month}';
+
+  void _restoreDays() {
+    _calendar = BillingWorkCalendar.fromJson(
+        LocalUserState.read(widget.userId, 'metrics.billing.calendar'));
+    _monthlyDays.clear();
+    final saved = LocalUserState.read(widget.userId, _preference);
+    if (saved != null) {
+      for (final entry in saved.entries) {
+        if (entry.value is int && entry.value >= 0 && entry.value <= 31) {
+          _monthlyDays[entry.key] = entry.value as int;
+        }
+      }
+    }
+    overrideDays = _monthlyDays[_monthKey];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreDays();
+  }
+
   @override
   void didUpdateWidget(covariant MonthlyBillingRhythm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.month.year != widget.month.year ||
+    if (oldWidget.userId != widget.userId) {
+      _restoreDays();
+    } else if (oldWidget.month.year != widget.month.year ||
         oldWidget.month.month != widget.month.month) {
-      overrideDays = null;
+      overrideDays = _monthlyDays[_monthKey];
     }
   }
 
   String time(int minutes) => WorkDuration.format(minutes);
   Future<void> editDays(MonthlyBillingPlan plan) async {
-    var value = plan.availableDays;
-    final selected = await showDialog<int>(
+    final selected = await showDialog<BillingWorkdaysSelection>(
         context: context,
-        builder: (context) => StatefulBuilder(
-            builder: (context, update) => AlertDialog(
-                  title: const Text('Dias disponíveis para a meta'),
-                  content: SizedBox(
-                      width: 360,
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Text(
-                            'A contagem automática considera segunda a sexta, a partir de amanhã. Ajuste para feriados, férias ou dias adicionais de trabalho. O ajuste vale para esta consulta.'),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                            initialValue: '$value',
-                            autofocus: true,
-                            key: const ValueKey('billing-available-days'),
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly
-                            ],
-                            decoration: InputDecoration(
-                                labelText: 'Dias disponíveis',
-                                errorText: value < 0 || value > 31
-                                    ? 'Informe de 0 a 31 dias.'
-                                    : null),
-                            onChanged: (text) =>
-                                update(() => value = int.tryParse(text) ?? -1)),
-                      ])),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(context, -1),
-                        child: const Text('Usar contagem automática')),
-                    TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancelar')),
-                    FilledButton(
-                        onPressed: value >= 0 && value <= 31
-                            ? () => Navigator.pop(context, value)
-                            : null,
-                        child: const Text('Aplicar')),
-                  ],
-                )));
+        builder: (context) => BillingWorkdaysDialog(
+            month: widget.month,
+            calendar: _calendar,
+            overrideDays: overrideDays));
     if (!mounted || selected == null) return;
-    setState(() => overrideDays = selected == -1 ? null : selected);
+    setState(() {
+      _calendar = selected.calendar;
+      overrideDays = selected.overrideDays;
+      if (overrideDays == null) {
+        _monthlyDays.remove(_monthKey);
+      } else {
+        _monthlyDays[_monthKey] = overrideDays!;
+      }
+    });
+    LocalUserState.write(widget.userId, _preference, _monthlyDays);
+    LocalUserState.write(
+        widget.userId, 'metrics.billing.calendar', _calendar.toJson());
+    widget.onWorkdaysChanged?.call();
   }
 
   @override
@@ -96,9 +106,9 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
         goalMinutes: widget.goalMinutes,
         billedMinutes: widget.billedMinutes,
         dailyCapacityMinutes: widget.dailyCapacityMinutes,
-        availableDaysOverride: overrideDays);
+        availableDaysOverride: overrideDays,
+        calendar: _calendar);
     final required = plan.requiredMinutesPerDay;
-    final achieved = widget.goalMinutes > 0 && plan.remainingMinutes == 0;
     final accent =
         plan.exceedsDailyCapacity ? AppPalette.danger : AppPalette.accent;
     Widget card(
@@ -165,33 +175,30 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
         onPressed: () => editDays(plan),
         icon: const Icon(Icons.edit_calendar_outlined, size: 16),
         label: Text(
-            '${plan.availableDays} dias${widget.compact ? '' : ' disponíveis'}${overrideDays == null ? '' : ' (ajustado)'}'));
+            '${plan.availableDays} dias no mês${overrideDays == null ? '' : ' (ajustado)'}'));
     final forecast = card(
         title: widget.compact
             ? 'Necessário por dia'
             : 'Necessário por dia para atingir a meta',
         value: widget.goalMinutes <= 0
             ? 'Sem meta'
-            : achieved
-                ? 'Meta atingida'
-                : required == null
-                    ? 'Sem dias disponíveis'
-                    : time(required),
-        detail: plan.closed && !achieved
-            ? 'Período encerrado.'
-            : widget.compact
-                ? '${time(plan.remainingMinutes)} / ${plan.availableDays} dias'
-                : '${time(plan.remainingMinutes)} restantes / ${plan.availableDays} dias disponíveis.',
+            : required == null
+                ? 'Sem dias disponíveis'
+                : time(required),
+        detail: widget.compact
+            ? '${time(widget.goalMinutes)} / ${plan.availableDays} dias'
+            : 'Meta de ${time(widget.goalMinutes)} / ${plan.availableDays} dias de trabalho no mês.',
         icon: Icons.trending_up,
-        color: achieved ? widget.color : accent,
-        action: widget.compact || plan.closed ? null : daysAction);
+        color: accent,
+        action: widget.compact ? null : daysAction);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         const Expanded(
             child: Text('Ritmo de cobrança',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
-        if (widget.compact && !plan.closed)
-          Tooltip(message: 'Ajustar dias disponíveis', child: daysAction),
+        if (widget.compact)
+          Tooltip(
+              message: 'Ajustar dias de trabalho do mês', child: daysAction),
       ]),
       const SizedBox(height: 8),
       LayoutBuilder(

@@ -1,4 +1,5 @@
-import '../../domain/models/business_days.dart';
+import '../../domain/models/billing_work_calendar.dart';
+import '../../core/platform/local_user_state.dart';
 import 'package:gerenciador_horas/shared/widgets/redesign_components.dart';
 import 'package:gerenciador_horas/core/theme/app_visuals.dart';
 import 'monthly_performance.dart';
@@ -66,6 +67,8 @@ class _MetricsScreenState extends State<MetricsScreen> {
   late TextEditingController _dataInicioController;
 
   late List<int> _diasUteisCalculados;
+  BillingWorkCalendar _billingCalendar = const BillingWorkCalendar();
+  Map<String, dynamic> _billingDayOverrides = {};
 
   late List<TextEditingController> _metaControllers;
   late List<TextEditingController> _cobradasControllers;
@@ -145,6 +148,10 @@ class _MetricsScreenState extends State<MetricsScreen> {
 
     _diasUteisCalculados = List.generate(12, (_) => 0);
 
+    _billingCalendar = BillingWorkCalendar.fromJson(
+        LocalUserState.read(_userId, 'metrics.billing.calendar'));
+    _billingDayOverrides =
+        LocalUserState.read(_userId, 'metrics.billing.workdays') ?? {};
     _recalcularDiasUteis();
 
     final metasIniciais = List.generate(
@@ -970,8 +977,9 @@ class _MetricsScreenState extends State<MetricsScreen> {
     int year,
     int month,
   ) {
-    return businessDaysBetween(
-        DateTime(year, month), DateTime(year, month + 1, 0));
+    final manual = _billingDayOverrides['$year-$month'];
+    if (manual is int && manual >= 0 && manual <= 31) return manual;
+    return _billingCalendar.workdays(DateTime(year, month));
   }
 
   double _parseTimeToDouble(
@@ -2122,6 +2130,14 @@ class _MetricsScreenState extends State<MetricsScreen> {
     return Padding(
       padding: EdgeInsets.zero,
       child: MonthlyPerformance(
+        userId: _userId,
+        onWorkdaysChanged: () => setState(() {
+          _billingCalendar = BillingWorkCalendar.fromJson(
+              LocalUserState.read(_userId, 'metrics.billing.calendar'));
+          _billingDayOverrides =
+              LocalUserState.read(_userId, 'metrics.billing.workdays') ?? {};
+          _recalcularDiasUteis();
+        }),
         dailyCapacityMinutes:
             (_parseTimeToDouble(_horasDiaController.text) * 60).round(),
         year: _ano,

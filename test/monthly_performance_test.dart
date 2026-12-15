@@ -20,7 +20,7 @@ TimeLog log(DateTime date, int minutes, String type) => TimeLog(
 
 void main() {
   testWidgets(
-      'billing rhythm sits below annual view and uses the monthly balance',
+      'billing rhythm sits below annual view and divides monthly goal by workdays',
       (tester) async {
     tester.view.physicalSize = const Size(1920, 1100);
     tester.view.devicePixelRatio = 1;
@@ -39,8 +39,16 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.text('Meta atingida'), findsNothing);
-    expect(find.text('01:33'), findsOneWidget);
-    expect(find.text('18:30 / 12 dias'), findsOneWidget);
+    expect(find.text('03:55'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('edit-billing-days')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('billing-available-days')), '12');
+    await tester.pump();
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    expect(find.text('07:30'), findsOneWidget);
+    expect(find.text('90:00 / 12 dias'), findsOneWidget);
     final annual = tester.getRect(find.byType(AnnualPerformanceChart));
     final rhythm = tester.getRect(find.byType(MonthlyBillingRhythm));
     final monthly =
@@ -48,7 +56,13 @@ void main() {
     expect(rhythm.top, greaterThan(annual.bottom));
     expect(rhythm.left, greaterThan(monthly.right));
     expect(rhythm.height, lessThan(160));
-    expect(monthly.height, 400);
+    expect(monthly.height, 340);
+    final comparison =
+        tester.getRect(find.byKey(const ValueKey('monthly-comparison')));
+    expect(comparison.top, greaterThan(monthly.bottom));
+    expect(comparison.left, monthly.left);
+    expect(comparison.width, monthly.width);
+    expect(comparison.right, lessThan(rhythm.left));
     expect(tester.takeException(), isNull);
   });
   test('daily labels identify weekends using the displayed month and year', () {

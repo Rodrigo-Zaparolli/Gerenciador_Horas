@@ -26,6 +26,8 @@ class MonthlyPerformance extends StatefulWidget {
       required this.chargedColor,
       required this.otherColor,
       this.settings,
+      this.userId,
+      this.onWorkdaysChanged,
       this.dailyCapacityMinutes = 500,
       this.now});
   final int year;
@@ -33,6 +35,8 @@ class MonthlyPerformance extends StatefulWidget {
   final List<int> goals;
   final Color chargedColor, otherColor;
   final Widget? settings;
+  final String? userId;
+  final VoidCallback? onWorkdaysChanged;
   final int dailyCapacityMinutes;
   final DateTime? now;
   @override
@@ -133,6 +137,8 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
               ))),
           const SizedBox(height: 12),
           MonthlyBillingRhythm(
+              userId: widget.userId,
+              onWorkdaysChanged: widget.onWorkdaysChanged,
               month: date,
               now: widget.now ?? DateTime.now(),
               goalMinutes: goal,
@@ -251,36 +257,44 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
                       else
                         dailyPlot(plotHeight),
                     ]))));
+    Widget comparison() => KeyedSubtree(
+        key: const ValueKey('monthly-comparison'),
+        child: surface(
+            Wrap(spacing: 30, runSpacing: 8, children: [
+              const Text('Comparativo mensal',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              Text('Mês anterior: ${time(previous.billed)} cobradas'),
+              Text('Variação: $variation'),
+              Text('Média por dia trabalhado: ${time(data.dailyAverage)}'),
+            ]),
+            padding: 8));
     final textHeightAdjustment =
         math.max(0, MediaQuery.textScalerOf(context).scale(14) / 14 - 1) * 240;
-    return LayoutBuilder(
-        builder: (context, c) =>
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (c.maxWidth >= 1050)
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(
-                      child: monthly(190,
-                          height: (400 + textHeightAdjustment).toDouble())),
-                  const SizedBox(width: 12),
-                  SizedBox(width: c.maxWidth * .32, child: sidebar(0)),
-                ])
-              else ...[
-                monthly(190),
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth >= 1050) {
+        final height = ((c.maxWidth >= 1150 ? 340 : 400) + textHeightAdjustment)
+            .toDouble();
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                monthly(150, height: height),
                 const SizedBox(height: 12),
-                sidebar(0),
-              ],
-              const SizedBox(height: 12),
-              surface(
-                  Wrap(spacing: 30, runSpacing: 8, children: [
-                    const Text('Comparativo mensal',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    Text('Mês anterior: ${time(previous.billed)} cobradas'),
-                    Text('Variação: $variation'),
-                    Text(
-                        'Média por dia trabalhado: ${time(data.dailyAverage)}'),
-                  ]),
-                  padding: 8),
-            ]));
+                comparison(),
+              ])),
+          const SizedBox(width: 12),
+          SizedBox(width: c.maxWidth * .32, child: sidebar(0)),
+        ]);
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        monthly(150),
+        const SizedBox(height: 12),
+        comparison(),
+        const SizedBox(height: 12),
+        sidebar(0),
+      ]);
+    });
   }
 
   Widget legend(String label, Color color) =>

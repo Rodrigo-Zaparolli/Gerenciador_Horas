@@ -1,7 +1,6 @@
 {
   "changes": [
-    "Desempenho mensal mais baixo e Comparativo mensal logo abaixo, restrito a coluna esquerda.",
-    "Necessario por dia usa a meta total dividida pelos dias de trabalho do mes inteiro.",
-    "Calendario permite cadastrar ferias individuais, coletivas, feriados e folgas, descontando os dias sem duplicidade e atualizando o planejamento anual."
+    "Evolucao de horas mostra Necessario/dia ao lado da Media cobrada/dia.",
+    "O indicador usa a mesma meta mensal, os dias de trabalho e o calendario de ferias e folgas configurados nas Metricas."
   ]
 }

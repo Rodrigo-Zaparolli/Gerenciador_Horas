@@ -14,6 +14,30 @@ TimeLog log(String type, DateTime date, String hours) => TimeLog(
     isRegistered: false,
     typeHs: type);
 void main() {
+  for (final width in [320.0, 550.0]) {
+    testWidgets('necessary daily goal appears beside billed average at $width',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: SizedBox(
+                  width: width,
+                  height: 260,
+                  child: GraficoHorasWidget(
+                    points: const [],
+                    formatHours: (hours) => '${hours.floor()}:00',
+                    monthly: MonthlyHours(
+                        DateTime(2026, 12), 191 + 40 / 60, 90, 71.5),
+                    billedDailyAverage: 6.5,
+                    requiredDailyMinutes: 386,
+                  )))));
+      expect(find.text('06:26'), findsOneWidget);
+      final average = tester.getRect(find.text('Média cobrada/dia'));
+      final required = tester.getRect(find.text('Necessário/dia'));
+      expect(required.left, greaterThan(average.left));
+      expect(required.top, average.top);
+      expect(tester.takeException(), isNull);
+    });
+  }
   test(
       'Worked month includes all categories and excludes other months and years',
       () {
@@ -77,7 +101,10 @@ void main() {
                       monthly: MonthlyHours(DateTime(2026, 10), 183 + 20 / 60,
                           goal, charged))))));
       expect(find.text('Falta (%)'), findsOneWidget);
-      expect(find.text(label), findsOneWidget);
+      final percentage = find.ancestor(
+          of: find.text('Falta (%)'), matching: find.byType(Tooltip));
+      expect(find.descendant(of: percentage, matching: find.text(label)),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

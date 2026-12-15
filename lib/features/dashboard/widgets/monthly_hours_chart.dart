@@ -1,4 +1,7 @@
 import '../../../domain/models/monthly_performance_data.dart';
+import '../../../domain/models/monthly_billing_plan.dart';
+import '../../../domain/models/billing_work_calendar.dart';
+import '../../../core/platform/local_user_state.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -29,13 +32,33 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final now = DateTime.now();
-    Widget chart(MonthlyHours? monthly) => GraficoHorasWidget(
-        points: widget.points,
-        formatHours: widget.formatHours,
-        onDayTap: widget.onDayTap,
-        monthly: monthly,
-        billedDailyAverage: MonthlyPerformanceData(now, widget.logs).billedDailyAverage / 60,
-        monthlyWorked: MonthlyHours.workedInMonth(now, widget.logs));
+    Widget chart(MonthlyHours? monthly) {
+      final savedDays = LocalUserState.read(uid, 'metrics.billing.workdays');
+      final days = savedDays?['${now.year}-${now.month}'];
+      final plan = monthly == null
+          ? null
+          : MonthlyBillingPlan(
+              month: now,
+              now: now,
+              goalMinutes: (monthly.goal * 60).round(),
+              billedMinutes: (monthly.charged * 60).round(),
+              availableDaysOverride:
+                  days is int && days >= 0 && days <= 31 ? days : null,
+              calendar: BillingWorkCalendar.fromJson(
+                  LocalUserState.read(uid, 'metrics.billing.calendar')));
+      return GraficoHorasWidget(
+          points: widget.points,
+          formatHours: widget.formatHours,
+          onDayTap: widget.onDayTap,
+          monthly: monthly,
+          requiredDailyMinutes: plan != null && plan.goalMinutes > 0
+              ? plan.requiredMinutesPerDay
+              : null,
+          billedDailyAverage:
+              MonthlyPerformanceData(now, widget.logs).billedDailyAverage / 60,
+          monthlyWorked: MonthlyHours.workedInMonth(now, widget.logs));
+    }
+
     if (uid == null) return chart(null);
     final user = FirebaseFirestore.instance.collection('users').doc(uid);
     final key = '$uid/${now.year}';

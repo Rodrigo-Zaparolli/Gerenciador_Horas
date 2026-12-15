@@ -3,6 +3,7 @@ import 'package:gerenciador_horas/core/theme/app_appearance.dart';
 import 'package:gerenciador_horas/core/theme/app_palette.dart';
 import 'dart:math' as math;
 import '../../../domain/models/monthly_hours.dart';
+import '../../../domain/models/work_duration.dart';
 import 'package:flutter/material.dart';
 
 class DailyHoursPoint {
@@ -23,6 +24,7 @@ class GraficoHorasWidget extends StatelessWidget {
   final MonthlyHours? monthly;
   final double monthlyWorked;
   final double billedDailyAverage;
+  final int? requiredDailyMinutes;
   final List<DailyHoursPoint> points;
   final String Function(double) formatHours;
   final ValueChanged<DateTime>? onDayTap;
@@ -32,7 +34,9 @@ class GraficoHorasWidget extends StatelessWidget {
       required this.formatHours,
       this.onDayTap,
       this.monthly,
-      this.monthlyWorked = 0, this.billedDailyAverage = 0});
+      this.requiredDailyMinutes,
+      this.monthlyWorked = 0,
+      this.billedDailyAverage = 0});
   static Color get cyan => AppPalette.accent;
   static Color get green => AppPalette.success;
   static Color get muted => AppPalette.secondary;
@@ -71,8 +75,7 @@ class GraficoHorasWidget extends StatelessWidget {
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _label(name),
           const SizedBox(height: 2),
-          _label(formatHours(value),
-              size: 18, color: color, bold: true)
+          _label(formatHours(value), size: 18, color: color, bold: true)
         ]));
 
     return Container(
@@ -175,7 +178,25 @@ class GraficoHorasWidget extends StatelessWidget {
           Row(children: [
             summary('Trabalhadas no m\u00eas', monthlyWorked, cyan),
             summary('Semana', week, green),
-            summary('Média cobrada/dia', billedDailyAverage, green)
+            summary('Média cobrada/dia', billedDailyAverage, green),
+            Expanded(
+                child: Tooltip(
+                    message: requiredDailyMinutes == null
+                        ? 'Necessário por dia: configure a meta e os dias de trabalho nas Métricas'
+                        : 'Necessário por dia: meta mensal dividida pelos dias de trabalho, descontando férias e folgas',
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _label('Necessário/dia'),
+                          const SizedBox(height: 2),
+                          _label(
+                              requiredDailyMinutes == null
+                                  ? '—'
+                                  : WorkDuration.format(requiredDailyMinutes!),
+                              size: 18,
+                              color: cyan,
+                              bold: true),
+                        ]))),
           ]),
           const SizedBox(height: 9),
           Expanded(
@@ -266,8 +287,7 @@ class GraficoHorasWidget extends StatelessWidget {
                                                                             (point.hours / scale).clamp(0.0,
                                                                                 1.0)),
                                                                 decoration: BoxDecoration(
-                                                                    gradient: point.hours > 0 && !point.isHighlighted
-                                                                        ? AppVisuals.signatureGradient : null,
+                                                                    gradient: point.hours > 0 && !point.isHighlighted ? AppVisuals.signatureGradient : null,
                                                                     color: point.hours <= 0
                                                                         ? muted
                                                                         : point.isHighlighted

@@ -23,9 +23,12 @@ class BillingWorkCalendar {
   final List<BillingLeavePeriod> leaves;
   final List<DateTime> holidays;
 
-  int workdays(DateTime month) {
+  int workdays(DateTime month, {DateTime? through}) {
     final first = DateTime.utc(month.year, month.month);
-    final last = DateTime.utc(month.year, month.month + 1, 0);
+    final monthEnd = DateTime.utc(month.year, month.month + 1, 0);
+    final last = through != null && billingDate(through).isBefore(monthEnd)
+        ? billingDate(through)
+        : monthEnd;
     var count = 0;
     for (var date = first;
         !date.isAfter(last);

@@ -205,8 +205,10 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
                 ? 'Sem dias disponíveis'
                 : time(required),
         detail: widget.compact
-            ? '${time(widget.goalMinutes)} / ${plan.availableDays} dias'
-            : 'Meta de ${time(widget.goalMinutes)} / ${plan.availableDays} dias de trabalho no mês.',
+            ? plan.remainingMinutes == 0
+                ? 'Meta atingida'
+                : '${time(plan.remainingMinutes)} / ${plan.remainingDays} dias restantes'
+            : '${time(plan.remainingMinutes)} restantes / ${plan.remainingDays} dias de trabalho após hoje.',
         icon: Icons.trending_up,
         color: accent,
         action: widget.compact ? null : daysAction);

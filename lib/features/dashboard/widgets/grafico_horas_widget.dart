@@ -183,7 +183,7 @@ class GraficoHorasWidget extends StatelessWidget {
                 child: Tooltip(
                     message: requiredDailyMinutes == null
                         ? 'Necessário por dia: configure a meta e os dias de trabalho nas Métricas'
-                        : 'Necessário por dia: meta mensal dividida pelos dias de trabalho, descontando férias e folgas',
+                        : 'Necessário por dia: saldo da meta dividido pelos dias de trabalho após hoje, descontando férias e folgas',
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

@@ -32,6 +32,7 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final now = DateTime.now();
+    final monthlyData = MonthlyPerformanceData(now, widget.logs);
     Widget chart(MonthlyHours? monthly) {
       final savedDays = LocalUserState.read(uid, 'metrics.billing.workdays');
       final days = savedDays?['${now.year}-${now.month}'];
@@ -41,7 +42,7 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
               month: now,
               now: now,
               goalMinutes: (monthly.goal * 60).round(),
-              billedMinutes: (monthly.charged * 60).round(),
+              billedMinutes: monthlyData.billed,
               availableDaysOverride:
                   days is int && days >= 0 && days <= 31 ? days : null,
               calendar: BillingWorkCalendar.fromJson(
@@ -54,8 +55,7 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
           requiredDailyMinutes: plan != null && plan.goalMinutes > 0
               ? plan.requiredMinutesPerDay
               : null,
-          billedDailyAverage:
-              MonthlyPerformanceData(now, widget.logs).billedDailyAverage / 60,
+          billedDailyAverage: monthlyData.billedDailyAverage / 60,
           monthlyWorked: MonthlyHours.workedInMonth(now, widget.logs));
     }
 

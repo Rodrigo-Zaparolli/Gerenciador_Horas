@@ -1,3 +1,4 @@
+import 'monthly_performance_data.dart';
 import 'business_days.dart';
 import 'work_duration.dart';
 import 'dart:math' as math;
@@ -51,12 +52,7 @@ class MonthlyHours {
       Map<String, dynamic> goals, Map<String, dynamic> preferences) {
     final weekdays = businessDaysBetween(
         DateTime(now.year, now.month), DateTime(now.year, now.month + 1, 0));
-    final charged = logs
-        .where((log) =>
-            log.date.year == now.year &&
-            log.date.month == now.month &&
-            log.typeHs?.trim().toLowerCase() == 'hs cobradas')
-        .fold(0.0, (sum, log) => sum + WorkDuration.minutes(log) / 60);
+    final charged = MonthlyPerformanceData(now, logs).billed / 60;
     return MonthlyHours(
         DateTime(now.year, now.month),
         weekdays * parse(preferences['horasDia']?.toString() ?? '08:20'),

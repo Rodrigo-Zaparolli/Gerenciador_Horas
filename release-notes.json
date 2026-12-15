@@ -1,5 +1,6 @@
 {
   "changes": [
-    "Ritmo de cobranca: cartoes mais baixos, com valor e detalhe na mesma linha, conforme o layout solicitado."
+    "Necessario por dia recalcula o saldo da meta dividido pelos dias de trabalho restantes apos hoje, descontando ferias e folgas.",
+    "Novas horas cobradas reduzem o ritmo necessario; a meta atingida zera a necessidade diaria nas Metricas e na Evolucao de horas."
   ]
 }

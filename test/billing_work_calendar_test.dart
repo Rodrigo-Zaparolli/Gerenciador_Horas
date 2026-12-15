@@ -8,7 +8,7 @@ void main() {
         kind: BillingLeaveKind.collective)
   ]);
   test(
-      'work through December 18 gives 14 workdays and 06:26 for a 90-hour goal',
+      'work through December 18 leaves three workdays and requires 06:10 per day',
       () {
     expect(const BillingWorkCalendar().workdays(DateTime(2026, 12)), 23);
     expect(collective.workdays(DateTime(2026, 12)), 14);
@@ -18,7 +18,8 @@ void main() {
         goalMinutes: 5400,
         billedMinutes: 4290,
         calendar: collective);
-    expect(plan.requiredMinutesPerDay, 386);
+    expect(plan.remainingDays, 3);
+    expect(plan.requiredMinutesPerDay, 370);
     expect(collective.workdays(DateTime(2027, 1)), 19);
   });
   test('individual vacation during the year only affects overlapping months',

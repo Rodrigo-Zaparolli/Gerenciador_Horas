@@ -59,16 +59,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
-    expect(find.text('07:30'), findsOneWidget);
+    expect(find.text('11:15'), findsOneWidget);
     await open(tester, 1366, userId: 'account-a', month: DateTime(2026, 11));
-    expect(find.text('07:30'), findsNothing);
+    expect(find.text('11:15'), findsNothing);
     await open(tester, 1366, userId: 'account-a');
-    expect(find.text('07:30'), findsOneWidget);
+    expect(find.text('11:15'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await open(tester, 1366, userId: 'account-a');
-    expect(find.text('07:30'), findsOneWidget);
+    expect(find.text('11:15'), findsOneWidget);
     await open(tester, 1366, userId: 'account-b');
-    expect(find.text('03:55'), findsOneWidget);
+    expect(find.text('01:44'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -108,17 +108,17 @@ void main() {
 
     await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
-    expect(find.text('06:26'), findsOneWidget);
+    expect(find.text('05:38'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('edit-billing-days')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Remover período'));
     await tester.pump();
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
-    expect(find.text('06:26'), findsOneWidget);
+    expect(find.text('05:38'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await open(tester, 1366, userId: 'vacation-account');
-    expect(find.text('06:26'), findsOneWidget);
+    expect(find.text('05:38'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -127,7 +127,7 @@ void main() {
     expect(tester.getSize(find.byType(MonthlyBillingRhythm)).height,
         lessThan(200));
     expect(find.text('06:45'), findsOneWidget);
-    expect(find.text('03:55'), findsOneWidget);
+    expect(find.text('01:44'), findsOneWidget);
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(320, 900);
     await tester.pumpAndSettle();
@@ -152,8 +152,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await edit('5');
-    expect(find.text('18:00'), findsOneWidget);
+    await edit('14');
+    expect(find.text('05:38'), findsOneWidget);
     await edit('0');
     expect(find.text('Sem dias disponíveis'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('edit-billing-days')));
@@ -162,7 +162,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
-    expect(find.text('03:55'), findsOneWidget);
+    expect(find.text('01:44'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

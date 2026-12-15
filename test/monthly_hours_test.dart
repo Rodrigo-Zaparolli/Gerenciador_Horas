@@ -14,6 +14,18 @@ TimeLog log(String type, DateTime date, String hours) => TimeLog(
     isRegistered: false,
     typeHs: type);
 void main() {
+  test('billed aliases use the same totals as the daily projection', () {
+    final now = DateTime(2026, 12, 15);
+    final values = MonthlyHours.calculate(now, [
+      log('Hs Cobradas', now, '01:00'),
+      log('Cobradas', now, '00:30'),
+      log('HORAS COBRADAS', now, '00:15'),
+      log('Hs Não cobradas', now, '02:00'),
+    ], {
+      '12': '90:00'
+    }, {});
+    expect(values.charged, 1.75);
+  });
   for (final width in [320.0, 550.0]) {
     testWidgets('necessary daily goal appears beside billed average at $width',
         (tester) async {

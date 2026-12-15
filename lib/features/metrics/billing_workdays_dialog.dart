@@ -109,7 +109,7 @@ class _BillingWorkdaysDialogState extends State<BillingWorkdaysDialog> {
                           'Mês: ${widget.month.month.toString().padLeft(2, '0')}/${widget.month.year}'),
                       const SizedBox(height: 8),
                       const Text(
-                          'A meta mensal é dividida pelos dias de trabalho do mês inteiro. Fins de semana, férias e as folgas informadas são descontados automaticamente.'),
+                          'Informe os dias de trabalho do mês inteiro. O necessário por dia divide o saldo da meta pelos dias de trabalho restantes após hoje. Fins de semana, férias e folgas são descontados automaticamente.'),
                       const SizedBox(height: 14),
                       TextFormField(
                           controller: _days,

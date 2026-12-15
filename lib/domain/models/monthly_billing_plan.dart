@@ -1,7 +1,7 @@
 import 'billing_work_calendar.dart';
 import 'dart:math' as math;
 
-/// Daily monthly goal in integer minutes; it never modifies recorded hours.
+/// Remaining billing pace after today; never modifies recorded hours.
 class MonthlyBillingPlan {
   MonthlyBillingPlan(
       {required this.month,
@@ -26,9 +26,14 @@ class MonthlyBillingPlan {
   }
 
   int get availableDays => (availableDaysOverride ?? businessDays).clamp(0, 31);
-  int? get requiredMinutesPerDay => availableDays == 0
-      ? (goalMinutes <= 0 ? 0 : null)
-      : (math.max(0, goalMinutes) / availableDays).ceil();
+  int get remainingDays => !billingDate(now).isBefore(billingDate(lastDay))
+      ? 0
+      : math.max(0, availableDays - calendar.workdays(month, through: now));
+  int? get requiredMinutesPerDay => remainingMinutes == 0
+      ? 0
+      : remainingDays == 0
+          ? null
+          : (remainingMinutes / remainingDays).ceil();
   bool get exceedsDailyCapacity =>
       dailyCapacityMinutes > 0 &&
       (requiredMinutesPerDay ?? 0) > dailyCapacityMinutes;

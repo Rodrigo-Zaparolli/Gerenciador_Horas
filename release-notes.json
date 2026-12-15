@@ -1,6 +1,6 @@
 {
   "changes": [
-    "Evolucao de horas mostra Necessario/dia ao lado da Media cobrada/dia.",
-    "O indicador usa a mesma meta mensal, os dias de trabalho e o calendario de ferias e folgas configurados nas Metricas."
+    "Metricas: reduz os espacos entre desempenho mensal, comparativo, planejamento anual e os cartoes da coluna direita.",
+    "Projetos: remove a sobra sob os filtros, alinha a altura dos tres paineis e aproxima a lista de trabalhos."
   ]
 }

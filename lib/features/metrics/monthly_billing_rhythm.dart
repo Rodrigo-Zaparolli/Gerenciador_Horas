@@ -200,16 +200,16 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
           Tooltip(
               message: 'Ajustar dias de trabalho do mês', child: daysAction),
       ]),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       LayoutBuilder(
           builder: (context, c) => c.maxWidth >= (widget.compact ? 360 : 760)
               ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: average),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 6),
                   Expanded(child: forecast)
                 ])
               : Column(
-                  children: [average, const SizedBox(height: 10), forecast])),
+                  children: [average, const SizedBox(height: 6), forecast])),
       if (plan.exceedsDailyCapacity)
         Padding(
             padding: const EdgeInsets.only(top: 6),

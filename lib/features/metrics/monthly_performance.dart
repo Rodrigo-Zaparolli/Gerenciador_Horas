@@ -101,7 +101,7 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
                 color: AppPalette.readableText(widget.chargedColor))),
-        const SizedBox(width: 12),
+        const SizedBox(width: 6),
         Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -124,7 +124,7 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
         constraints: BoxConstraints(minHeight: height),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           goalCard,
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           SizedBox(
               height: 180,
               child: surface(AnnualPerformanceChart(
@@ -135,7 +135,7 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
                 color: widget.chargedColor,
                 onMonthSelected: (value) => setState(() => month = value),
               ))),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           MonthlyBillingRhythm(
               userId: widget.userId,
               onWorkdaysChanged: widget.onWorkdaysChanged,
@@ -280,18 +280,18 @@ class _MonthlyPerformanceState extends State<MonthlyPerformance> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                 monthly(150, height: height),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 comparison(),
               ])),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           SizedBox(width: c.maxWidth * .32, child: sidebar(0)),
         ]);
       }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         monthly(150),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         comparison(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         sidebar(0),
       ]);
     });

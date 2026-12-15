@@ -338,7 +338,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       dailyHoursPoints: dailyHoursPoints,
                     ),
                     const SizedBox(
-                      height: 16,
+                      height: 6,
                     ),
                     _buildProjectsTable(
                       filteredProjects,

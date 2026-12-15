@@ -10,12 +10,15 @@ extension _DashboardPanels on _DashboardScreenState {
       builder: (context, constraints) {
         AppAppearance.watch(context);
         final width = constraints.maxWidth;
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final panelHeight =
+            (288 + (textScale - 1).clamp(0.0, 1.0) * 80).toDouble();
 
         if (width < 1000) {
           return Column(
             children: [
               _buildDashboardPanel(
-                height: 310,
+                height: panelHeight,
                 child: ControleProjetosWidget(
                   searchQuery: _filters.busca,
                   onSearchChanged: (value) =>
@@ -118,6 +121,7 @@ extension _DashboardPanels on _DashboardScreenState {
               ),
               const SizedBox(height: 12),
               _buildDashboardPanel(
+                height: panelHeight,
                 child: ProgressoProjetoWidget(
                   activeProject: activeProject,
                   timeLogs: _timeLogs,
@@ -128,6 +132,7 @@ extension _DashboardPanels on _DashboardScreenState {
               ),
               const SizedBox(height: 12),
               _buildDashboardPanel(
+                height: panelHeight,
                 child: MonthlyHoursChart(
                   logs: _timeLogs,
                   points: dailyHoursPoints,
@@ -140,7 +145,7 @@ extension _DashboardPanels on _DashboardScreenState {
         }
 
         return SizedBox(
-          height: 310,
+          height: panelHeight,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -151,7 +156,7 @@ extension _DashboardPanels on _DashboardScreenState {
               Expanded(
                 flex: 3,
                 child: _buildDashboardPanel(
-                  height: 310,
+                  height: panelHeight,
                   child: ControleProjetosWidget(
                     searchQuery: _filters.busca,
                     onSearchChanged: (value) =>
@@ -261,6 +266,7 @@ extension _DashboardPanels on _DashboardScreenState {
               Expanded(
                 flex: 6,
                 child: _buildDashboardPanel(
+                  height: panelHeight,
                   child: ProgressoProjetoWidget(
                     activeProject: activeProject,
                     timeLogs: _timeLogs,
@@ -280,6 +286,7 @@ extension _DashboardPanels on _DashboardScreenState {
               Expanded(
                 flex: 4,
                 child: _buildDashboardPanel(
+                  height: panelHeight,
                   child: MonthlyHoursChart(
                     logs: _timeLogs,
                     points: dailyHoursPoints,

@@ -2724,9 +2724,9 @@ class _MetricsScreenState extends State<MetricsScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 6),
                   _buildChartCard(),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 6),
                   _buildPlanningTable(),
                   const SizedBox(height: 12),
                   const AppSuggestionsBanner(items: [

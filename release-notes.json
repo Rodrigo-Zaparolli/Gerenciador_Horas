@@ -1,6 +1,5 @@
 {
   "changes": [
-    "Metricas: reduz os espacos entre desempenho mensal, comparativo, planejamento anual e os cartoes da coluna direita.",
-    "Projetos: remove a sobra sob os filtros, alinha a altura dos tres paineis e aproxima a lista de trabalhos."
+    "Ritmo de cobranca: cartoes mais baixos, com valor e detalhe na mesma linha, conforme o layout solicitado."
   ]
 }

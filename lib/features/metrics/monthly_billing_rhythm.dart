@@ -112,47 +112,66 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
     final accent =
         plan.exceedsDailyCapacity ? AppPalette.danger : AppPalette.accent;
     Widget card(
-            {required String title,
-            required String value,
-            required String detail,
-            required IconData icon,
-            required Color color,
-            Widget? action}) =>
-        Container(
-            padding: EdgeInsets.symmetric(
-                horizontal: widget.compact ? 10 : 12,
-                vertical: widget.compact ? 8 : 10),
-            decoration: AppVisuals.panel(accent: color, prominent: true),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                  width: widget.compact ? 24 : 32,
-                  height: widget.compact ? 24 : 32,
-                  decoration: AppVisuals.iconTile(accent: color),
-                  child:
-                      Icon(icon, color: color, size: widget.compact ? 18 : 24)),
-              SizedBox(width: widget.compact ? 6 : 10),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(title,
-                        style: TextStyle(
-                            color: AppPalette.secondary,
-                            fontSize: widget.compact ? 11 : 12,
-                            fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    Text(value,
-                        style: TextStyle(
-                            color: AppPalette.readableText(color),
-                            fontSize: widget.compact ? 22 : 24,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text(detail,
-                        style: TextStyle(
-                            color: AppPalette.secondary, fontSize: 11)),
-                    if (action != null) action,
-                  ])),
-            ]));
+        {required String title,
+        required String value,
+        required String detail,
+        required IconData icon,
+        required Color color,
+        Widget? action}) {
+      final valueLabel = Text(value,
+          style: TextStyle(
+              color: AppPalette.readableText(color),
+              fontSize: widget.compact ? 20 : 24,
+              fontWeight: FontWeight.w800));
+      final detailLabel = Tooltip(
+          message: detail,
+          child: Text(detail,
+              maxLines: widget.compact ? 1 : null,
+              overflow: widget.compact ? TextOverflow.ellipsis : null,
+              style: TextStyle(
+                  color: AppPalette.secondary,
+                  fontSize: widget.compact ? 10 : 11)));
+      final inline = widget.compact && RegExp(r'^\d+:\d{2}$').hasMatch(value);
+      return Container(
+          padding: EdgeInsets.symmetric(
+              horizontal: widget.compact ? 8 : 12,
+              vertical: widget.compact ? 6 : 10),
+          decoration: AppVisuals.panel(accent: color, prominent: true),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+                width: widget.compact ? 20 : 32,
+                height: widget.compact ? 20 : 32,
+                decoration: AppVisuals.iconTile(accent: color),
+                child:
+                    Icon(icon, color: color, size: widget.compact ? 16 : 24)),
+            SizedBox(width: widget.compact ? 6 : 10),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(title,
+                      maxLines: widget.compact ? 1 : null,
+                      overflow: widget.compact ? TextOverflow.ellipsis : null,
+                      style: TextStyle(
+                          color: AppPalette.secondary,
+                          fontSize: widget.compact ? 11 : 12,
+                          fontWeight: FontWeight.w600)),
+                  SizedBox(height: widget.compact ? 2 : 4),
+                  if (inline)
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          valueLabel,
+                          const SizedBox(width: 8),
+                          Flexible(child: detailLabel),
+                        ])
+                  else ...[valueLabel, const SizedBox(height: 4), detailLabel],
+                  if (action != null) action,
+                ])),
+          ]));
+    }
+
     final average = card(
         title: widget.compact ? 'Média cobrada/dia' : 'Média cobrada por dia',
         value: time(widget.averageMinutes),

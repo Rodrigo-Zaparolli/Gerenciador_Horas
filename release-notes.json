@@ -1,6 +1,7 @@
 {
   "changes": [
-    "Envio de horas ao E-Desk permite descritivo vazio, mantendo a validacao da tarefa e dos horarios.",
-    "Horas sem descritivo preservam o texto de trabalho realizado que ja existe no E-Desk."
+    "Calendario de trabalho salvo na conta, com recuperacao das ferias e dias uteis ao iniciar o sistema.",
+    "Migracao do calendario local e aviso de sincronizacao pendente, com opcao de tentar novamente.",
+    "Metricas e Evolucao de horas usam o calendario sincronizado da mesma conta."
   ]
 }

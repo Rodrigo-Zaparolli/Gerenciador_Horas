@@ -1,7 +1,7 @@
 import '../../../domain/models/monthly_performance_data.dart';
 import '../../../domain/models/monthly_billing_plan.dart';
 import '../../../domain/models/billing_work_calendar.dart';
-import '../../../core/platform/local_user_state.dart';
+import '../../../data/services/billing_calendar_store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -33,8 +33,9 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final now = DateTime.now();
     final monthlyData = MonthlyPerformanceData(now, widget.logs);
-    Widget chart(MonthlyHours? monthly) {
-      final savedDays = LocalUserState.read(uid, 'metrics.billing.workdays');
+    Widget chart(MonthlyHours? monthly, [Map<String, dynamic>? preferences]) {
+      final saved = BillingCalendarStore.resolved(uid, preferences);
+      final savedDays = saved['billingWorkdays'] as Map?;
       final days = savedDays?['${now.year}-${now.month}'];
       final plan = monthly == null
           ? null
@@ -46,7 +47,9 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
               availableDaysOverride:
                   days is int && days >= 0 && days <= 31 ? days : null,
               calendar: BillingWorkCalendar.fromJson(
-                  LocalUserState.read(uid, 'metrics.billing.calendar')));
+                  saved['billingCalendar'] is Map
+                      ? Map<String, dynamic>.from(saved['billingCalendar'])
+                      : null));
       return GraficoHorasWidget(
           points: widget.points,
           formatHours: widget.formatHours,
@@ -76,15 +79,17 @@ class _MonthlyHoursChartState extends State<MonthlyHoursChart> {
             StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 key: ValueKey(uid),
                 stream: preferencesStream,
-                builder: (context, preferences) => chart(goals.hasError ||
-                        preferences.hasError ||
-                        !goals.hasData ||
-                        !preferences.hasData
-                    ? null
-                    : MonthlyHours.calculate(
-                        now,
-                        widget.logs,
-                        goals.data!.data() ?? {},
-                        preferences.data!.data() ?? {}))));
+                builder: (context, preferences) => chart(
+                    goals.hasError ||
+                            preferences.hasError ||
+                            !goals.hasData ||
+                            !preferences.hasData
+                        ? null
+                        : MonthlyHours.calculate(
+                            now,
+                            widget.logs,
+                            goals.data!.data() ?? {},
+                            preferences.data!.data() ?? {}),
+                    preferences.data?.data())));
   }
 }

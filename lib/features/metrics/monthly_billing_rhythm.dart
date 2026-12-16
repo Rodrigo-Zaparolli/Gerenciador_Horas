@@ -6,6 +6,7 @@ import '../../core/theme/app_visuals.dart';
 import '../../domain/models/monthly_billing_plan.dart';
 import '../../domain/models/work_duration.dart';
 import '../../core/platform/local_user_state.dart';
+import '../../data/services/billing_calendar_store.dart';
 
 class MonthlyBillingRhythm extends StatefulWidget {
   const MonthlyBillingRhythm(
@@ -41,12 +42,34 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
   static const _preference = 'metrics.billing.workdays';
   final Map<String, int> _monthlyDays = {};
   String get _monthKey => '${widget.month.year}-${widget.month.month}';
+  bool _loading = false;
+  bool _saving = false;
+  bool _syncFailed = false;
 
-  void _restoreDays() {
+  Future<void> _loadAccountCalendar() async {
+    final uid = widget.userId;
+    if (uid == null || LocalUserState.memory != null) return;
+    setState(() => _loading = true);
+    final store = BillingCalendarStore(uid);
+    final data = await store.load();
+    if (!mounted || widget.userId != uid) return;
+    setState(() {
+      _restoreDays(data);
+      _loading = false;
+      _syncFailed = store.loadFailed || BillingCalendarStore.pending(uid);
+    });
+    widget.onWorkdaysChanged?.call();
+  }
+
+  void _restoreDays([Map<String, dynamic>? accountData]) {
     _calendar = BillingWorkCalendar.fromJson(
-        LocalUserState.read(widget.userId, 'metrics.billing.calendar'));
+        accountData?['billingCalendar'] is Map
+            ? Map<String, dynamic>.from(accountData!['billingCalendar'])
+            : LocalUserState.read(widget.userId, 'metrics.billing.calendar'));
     _monthlyDays.clear();
-    final saved = LocalUserState.read(widget.userId, _preference);
+    final saved = accountData?['billingWorkdays'] is Map
+        ? Map<String, dynamic>.from(accountData!['billingWorkdays'])
+        : LocalUserState.read(widget.userId, _preference);
     if (saved != null) {
       for (final entry in saved.entries) {
         if (entry.value is int && entry.value >= 0 && entry.value <= 31) {
@@ -61,13 +84,18 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
   void initState() {
     super.initState();
     _restoreDays();
+    _loadAccountCalendar();
   }
 
   @override
   void didUpdateWidget(covariant MonthlyBillingRhythm oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.userId != widget.userId) {
+      _loading = false;
+      _saving = false;
+      _syncFailed = false;
       _restoreDays();
+      _loadAccountCalendar();
     } else if (oldWidget.month.year != widget.month.year ||
         oldWidget.month.month != widget.month.month) {
       overrideDays = _monthlyDays[_monthKey];
@@ -76,13 +104,14 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
 
   String time(int minutes) => WorkDuration.format(minutes);
   Future<void> editDays(MonthlyBillingPlan plan) async {
+    final uid = widget.userId;
     final selected = await showDialog<BillingWorkdaysSelection>(
         context: context,
         builder: (context) => BillingWorkdaysDialog(
             month: widget.month,
             calendar: _calendar,
             overrideDays: overrideDays));
-    if (!mounted || selected == null) return;
+    if (!mounted || widget.userId != uid || selected == null) return;
     setState(() {
       _calendar = selected.calendar;
       overrideDays = selected.overrideDays;
@@ -96,6 +125,25 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
     LocalUserState.write(
         widget.userId, 'metrics.billing.calendar', _calendar.toJson());
     widget.onWorkdaysChanged?.call();
+    if (uid != null && LocalUserState.memory == null) {
+      setState(() => _saving = true);
+      final store = BillingCalendarStore(uid);
+      final saved = await store.save({
+        'billingCalendar': _calendar.toJson(),
+        'billingWorkdays': Map<String, int>.from(_monthlyDays),
+      });
+      if (!mounted || widget.userId != uid) return;
+      setState(() {
+        _saving = false;
+        _syncFailed = !saved;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(saved
+              ? 'Calendário salvo na sua conta.'
+              : store.localSaved
+                  ? 'Calendário guardado neste navegador, mas ainda não foi salvo na conta. Tente sincronizar novamente.'
+                  : 'Não foi possível salvar o calendário. Mantenha esta tela aberta e tente sincronizar novamente.')));
+    }
   }
 
   @override
@@ -191,7 +239,7 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
                     .labelSmall
                     ?.copyWith(fontSize: 11))
             : null,
-        onPressed: () => editDays(plan),
+        onPressed: _loading || _saving ? null : () => editDays(plan),
         icon: const Icon(Icons.edit_calendar_outlined, size: 16),
         label: Text(
             '${plan.availableDays} dias no mês${overrideDays == null ? '' : ' (ajustado)'}'));
@@ -222,6 +270,20 @@ class _MonthlyBillingRhythmState extends State<MonthlyBillingRhythm> {
               message: 'Ajustar dias de trabalho do mês', child: daysAction),
       ]),
       const SizedBox(height: 4),
+      if (_loading || _saving)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+                _saving
+                    ? 'Salvando calendário na conta…'
+                    : 'Carregando calendário da conta…',
+                style: const TextStyle(fontSize: 11))),
+      if (_syncFailed && !_loading && !_saving)
+        TextButton.icon(
+            onPressed: _loadAccountCalendar,
+            icon: const Icon(Icons.sync_problem, size: 16),
+            label: const Text(
+                'Calendário pendente de sincronização. Tentar novamente')),
       LayoutBuilder(
           builder: (context, c) => c.maxWidth >= (widget.compact ? 360 : 760)
               ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

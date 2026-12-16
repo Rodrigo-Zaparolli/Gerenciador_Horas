@@ -201,11 +201,17 @@ class CommentDateDifferencesPanel extends StatelessWidget {
       required this.reference,
       required this.editorChanges,
       required this.currentText,
-      required this.enabled});
+      required this.enabled,
+      this.onCorrect,
+      this.onUndo,
+      this.busy = false});
   final CommentReferenceController reference;
   final Listenable editorChanges;
   final String Function() currentText;
   final bool enabled;
+  final VoidCallback? onCorrect;
+  final VoidCallback? onUndo;
+  final bool busy;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: Listenable.merge([reference, editorChanges]),
@@ -221,6 +227,15 @@ class CommentDateDifferencesPanel extends StatelessWidget {
             ? null
             : CommentDateComparison(baseline.text, text);
         final changes = comparison?.differences ?? [];
+        final needsName = baseline?.stage?.trim().isNotEmpty == true &&
+            baseline!.stage!.trim() != currentStage?.trim();
+        final canCorrect = enabled &&
+            reference.allowed() &&
+            baseline != null &&
+            !reference.loading &&
+            !reference.failed &&
+            !isVacationComment({'comentario': text}) &&
+            (changes.isNotEmpty || needsName);
         String? status;
         if (!reference.allowed()) {
           status = 'A conta mudou.';
@@ -301,6 +316,23 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                                         fontWeight: FontWeight.w600)),
                               ])),
                   ],
+                  if (canCorrect && onCorrect != null) ...[
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                        key: const ValueKey('correct-comment-reference'),
+                        onPressed: busy ? null : onCorrect,
+                        icon: const Icon(Icons.auto_fix_high, size: 16),
+                        label: const Text('Usar nome e datas anteriores',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11))),
+                  ],
+                  if (onUndo != null)
+                    TextButton.icon(
+                        key: const ValueKey('undo-comment-reference'),
+                        onPressed: busy ? null : onUndo,
+                        icon: const Icon(Icons.undo, size: 15),
+                        label: const Text('Desfazer última correção',
+                            style: TextStyle(fontSize: 11))),
                   if (enabled &&
                       baseline != null &&
                       !reference.failed &&
@@ -312,7 +344,8 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 10, color: AppPalette.secondary)),
                     const SizedBox(height: 4),
-                    Text('As datas não são alteradas automaticamente.',
+                    Text(
+                        'A correção altera apenas o rascunho, após clicar no botão.',
                         style: TextStyle(
                             fontSize: 10, color: AppPalette.secondary)),
                   ],

@@ -56,8 +56,10 @@ class SentCommentReference {
 }
 
 class CommentDateDifference {
-  const CommentDateDifference(this.label, this.previous, this.current);
+  const CommentDateDifference(this.label, this.previous, this.current,
+      {this.start = -1, this.length = 0});
   final String label, previous, current;
+  final int start, length;
 }
 
 class CommentDateComparison {
@@ -72,7 +74,8 @@ class CommentDateComparison {
       for (var i = 0; i < before.dates.length; i++) {
         if (before.dates[i] != entry.value.dates[i]) {
           differences.add(CommentDateDifference(
-              entry.value.label, before.dates[i], entry.value.dates[i]));
+              entry.value.label, before.dates[i], entry.value.dates[i],
+              start: entry.value.positions[i], length: entry.value.lengths[i]));
         }
       }
     }
@@ -93,19 +96,34 @@ class CommentDateComparison {
     return '${d.toString().padLeft(2, '0')}/${m.toString().padLeft(2, '0')}/${y.toString().padLeft(4, '0')}';
   }
 
-  static Map<String, ({String label, List<String> dates})> _fields(
-      String text) {
-    final result = <String, ({String label, List<String> dates})>{};
+  static Map<
+      String,
+      ({
+        String label,
+        List<String> dates,
+        List<int> positions,
+        List<int> lengths
+      })> _fields(String text) {
+    final result = <String,
+        ({
+      String label,
+      List<String> dates,
+      List<int> positions,
+      List<int> lengths
+    })>{};
     final duplicate = <String>{};
     String previousLine = '';
-    for (final line
-        in text.replaceAll('\uFFFC', '').split(RegExp(r'[\r\n]+'))) {
+    for (final lineMatch in RegExp(r'[^\r\n]+').allMatches(text)) {
+      final line = lineMatch.group(0)!;
       final matches = datePattern.allMatches(line).toList();
       if (matches.isEmpty) {
         previousLine = line.trim();
         continue;
       }
-      var label = line.substring(0, matches.first.start).trim();
+      var label = line
+          .substring(0, matches.first.start)
+          .replaceAll('\uFFFC', '')
+          .trim();
       if (label.isEmpty) label = previousLine;
       label = label.replaceAll(RegExp(r'^[\s•*\-–]+|[\s:\-–]+$'), '').trim();
       final key = normalizeCommentField(label);
@@ -118,7 +136,12 @@ class CommentDateComparison {
         duplicate.add(key);
         continue;
       }
-      result[key] = (label: label, dates: dates.cast<String>());
+      result[key] = (
+        label: label,
+        dates: dates.cast<String>(),
+        positions: matches.map((m) => lineMatch.start + m.start).toList(),
+        lengths: matches.map((m) => m.end - m.start).toList()
+      );
     }
     return result;
   }

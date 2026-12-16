@@ -2,6 +2,60 @@ part of '../comentario_modal.dart';
 
 /// Settings operations for a single comment session.
 extension _CommentSessionSettings on _CommentSession {
+  void desfazerCorrecaoReferencia(
+      BuildContext dialogContext, StateSetter setDialogState) {
+    final correction = lastReferenceCorrection;
+    if (correction == null ||
+        !dialogContext.mounted ||
+        !stageAllowed() ||
+        salvando ||
+        testandoEdesk ||
+        enviandoEdesk) return;
+    applyingReferenceCorrection = true;
+    var restored = false;
+    try {
+      restored = correction.undo(editorController);
+    } finally {
+      applyingReferenceCorrection = false;
+    }
+    if (restored) {
+      setDialogState(() => lastReferenceCorrection = null);
+    } else {
+      ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(
+          content: Text(
+              'O texto foi editado após a correção. Use Ctrl+Z para desfazer sem substituir essas alterações.')));
+    }
+  }
+
+  void corrigirNomeEDatas(
+      BuildContext dialogContext, StateSetter setDialogState) {
+    if (!stageAllowed() || salvando || testandoEdesk || enviandoEdesk) return;
+    final previous = commentReference.latest;
+    if (previous == null) return;
+    applyingReferenceCorrection = true;
+    CommentReferenceCorrection? correction;
+    try {
+      correction = correctCommentFromReference(editorController, previous);
+    } finally {
+      applyingReferenceCorrection = false;
+    }
+    if (correction == null) {
+      ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(
+          content:
+              Text('Não há nome ou datas correspondentes para corrigir.')));
+      return;
+    }
+    setDialogState(() => lastReferenceCorrection = correction);
+    ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
+        content: const Text(
+            'Nome e datas atualizados no rascunho usando o último acompanhamento.'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () =>
+                desfazerCorrecaoReferencia(dialogContext, setDialogState))));
+  }
+
   void inserirModeloDescricao(
     String nomeModelo,
     BuildContext dialogContext,
@@ -25,6 +79,7 @@ extension _CommentSessionSettings on _CommentSession {
       return;
     }
 
+    lastReferenceCorrection = null;
     insertCommentTemplate(editorController, conteudo,
         excelImage:
             imagensExcelBase64.isEmpty ? null : imagensExcelBase64.last);

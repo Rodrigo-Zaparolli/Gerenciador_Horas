@@ -469,9 +469,25 @@ extension _CommentWorkspace on _CommentSession {
                                                     if (!stageAllowed()) {
                                                       return;
                                                     }
-                                                    applyCommentStage(
-                                                        editorController,
-                                                        stage);
+                                                    setDialogState(() =>
+                                                        lastReferenceCorrection =
+                                                            null);
+                                                    if (!applyingReferenceCorrection) {
+                                                      applyCommentStage(
+                                                          editorController,
+                                                          stage);
+                                                    }
+                                                    commentStage = stage;
+                                                  },
+                                                  onAutoSelected: (stage) {
+                                                    if (!stageAllowed()) return;
+                                                    if (!applyingReferenceCorrection &&
+                                                        lastReferenceCorrection ==
+                                                            null) {
+                                                      applyCommentStage(
+                                                          editorController,
+                                                          stage);
+                                                    }
                                                     commentStage = stage;
                                                   },
                                                 ),
@@ -606,6 +622,18 @@ extension _CommentWorkspace on _CommentSession {
                                                                     setDialogState),
                                                           ]),
                                                           comparison: CommentDateDifferencesPanel(
+                                                              busy: salvando ||
+                                                                  testandoEdesk ||
+                                                                  enviandoEdesk,
+                                                              onCorrect: () =>
+                                                                  corrigirNomeEDatas(
+                                                                      dialogContext,
+                                                                      setDialogState),
+                                                              onUndo: lastReferenceCorrection == null
+                                                                  ? null
+                                                                  : () => desfazerCorrecaoReferencia(
+                                                                      dialogContext,
+                                                                      setDialogState),
                                                               reference:
                                                                   commentReference,
                                                               editorChanges:

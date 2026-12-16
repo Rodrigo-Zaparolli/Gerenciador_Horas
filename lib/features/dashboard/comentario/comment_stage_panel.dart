@@ -6,6 +6,7 @@ class CommentStagePanel extends StatefulWidget {
       {super.key,
       required this.load,
       required this.onSelected,
+      this.onAutoSelected,
       required this.allowed,
       this.autoLoad = false,
       this.compact = false,
@@ -15,6 +16,7 @@ class CommentStagePanel extends StatefulWidget {
       this.disabled = false});
   final Future<List<CommentStage>> Function() load;
   final ValueChanged<CommentStage> onSelected;
+  final ValueChanged<CommentStage>? onAutoSelected;
   final bool Function() allowed;
   final bool disabled;
   final bool autoLoad;
@@ -58,17 +60,26 @@ class _CommentStagePanelState extends State<CommentStagePanel> {
     super.dispose();
   }
 
-  void selectStage(CommentStage stage) {
+  void selectStage(CommentStage stage, {bool automatic = false}) {
     if (!mounted || !widget.allowed() || widget.disabled) return;
     setState(() => selected = stage);
-    widget.onSelected(stage);
+    if (automatic && widget.onAutoSelected != null) {
+      widget.onAutoSelected!(stage);
+    } else {
+      widget.onSelected(stage);
+    }
   }
 
   void syncFromEditor() {
-    if (!mounted || loading || widget.disabled || !widget.allowed() ||
-        widget.currentStageName == null || stages.isEmpty) return;
+    if (!mounted ||
+        loading ||
+        widget.disabled ||
+        !widget.allowed() ||
+        widget.currentStageName == null ||
+        stages.isEmpty) return;
     final name = normalizeCommentStageName(widget.currentStageName!() ?? '');
-    final matches = stages.where((s) => normalizeCommentStageName(s.name) == name).toList();
+    final matches =
+        stages.where((s) => normalizeCommentStageName(s.name) == name).toList();
     if (matches.length != 1) {
       if (selected != null) {
         setState(() => selected = null);
@@ -76,7 +87,8 @@ class _CommentStagePanelState extends State<CommentStagePanel> {
       }
       return;
     }
-    if (selected?.name != matches.single.name) selectStage(matches.single);
+    if (selected?.name != matches.single.name)
+      selectStage(matches.single, automatic: true);
   }
 
   Future<void> load() async {
@@ -109,33 +121,59 @@ class _CommentStagePanelState extends State<CommentStagePanel> {
     final colors = Theme.of(context).colorScheme;
     if (widget.compact) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: DropdownButtonFormField<String>(
-              key: ValueKey('${identityHashCode(stages)}-${selected?.name}'),
-              initialValue: selected?.name,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Etapa do comentário',
-                  isDense: true, border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
-              hint: Text(loading ? 'Lendo etapas…' : 'Selecionar etapa'),
-              items: stages.map((s) => DropdownMenuItem(value: s.name,
-                  child: Text(s.name, overflow: TextOverflow.ellipsis))).toList(),
-              onChanged: loading || widget.disabled || !widget.allowed() ? null : (name) {
-                if (name != null) selectStage(stages.singleWhere((s) => s.name == name));
-              })),
-            if (selected != null) Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Tooltip(message: 'Fim: ${selected!.date} • Realizado: ${selected!.percent}',
-                  child: Text(selected!.percent, style: const TextStyle(fontWeight: FontWeight.w600)))),
-            IconButton(tooltip: 'Atualizar etapas da planilha',
-              onPressed: loading || widget.disabled ? null : load,
-              icon: loading ? const SizedBox(width: 18, height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync, size: 20)),
-          ]),
-          if (error != null) Text(error!, style: TextStyle(color: colors.error, fontSize: 12)),
-        ]));
+          padding: const EdgeInsets.only(bottom: 8),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                  child: DropdownButtonFormField<String>(
+                      key: ValueKey(
+                          '${identityHashCode(stages)}-${selected?.name}'),
+                      initialValue: selected?.name,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Etapa do comentário',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10)),
+                      hint:
+                          Text(loading ? 'Lendo etapas…' : 'Selecionar etapa'),
+                      items: stages
+                          .map((s) => DropdownMenuItem(
+                              value: s.name,
+                              child: Text(s.name,
+                                  overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: loading || widget.disabled || !widget.allowed()
+                          ? null
+                          : (name) {
+                              if (name != null)
+                                selectStage(
+                                    stages.singleWhere((s) => s.name == name));
+                            })),
+              if (selected != null)
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Tooltip(
+                        message:
+                            'Fim: ${selected!.date} • Realizado: ${selected!.percent}',
+                        child: Text(selected!.percent,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)))),
+              IconButton(
+                  tooltip: 'Atualizar etapas da planilha',
+                  onPressed: loading || widget.disabled ? null : load,
+                  icon: loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.sync, size: 20)),
+            ]),
+            if (error != null)
+              Text(error!, style: TextStyle(color: colors.error, fontSize: 12)),
+          ]));
     }
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -152,7 +190,8 @@ class _CommentStagePanelState extends State<CommentStagePanel> {
               SizedBox(
                   width: 250,
                   child: DropdownButtonFormField<String>(
-                      key: ValueKey('${identityHashCode(stages)}-${selected?.name}'),
+                      key: ValueKey(
+                          '${identityHashCode(stages)}-${selected?.name}'),
                       initialValue: selected?.name,
                       isExpanded: true,
                       decoration: const InputDecoration(

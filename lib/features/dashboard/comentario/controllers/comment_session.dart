@@ -12,6 +12,8 @@ class _CommentSession {
   late final quill.QuillController editorController;
   late final String? stageOwner;
   late final CommentReferenceController commentReference;
+  bool applyingReferenceCorrection = false;
+  CommentReferenceCorrection? lastReferenceCorrection;
   late CommentStage? commentStage;
   late final FocusNode editorFocusNode;
   late final ScrollController editorScrollController;

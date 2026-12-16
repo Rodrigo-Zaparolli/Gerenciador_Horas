@@ -1,7 +1,7 @@
 {
   "changes": [
-    "Comparacao de datas usa o mesmo ultimo acompanhamento exibido ao lado do editor, sem bloquear por nomes de etapas diferentes.",
-    "Nome de etapa diferente gera aviso para conferencia, mantendo a comparacao e o realce das datas.",
-    "Comunicados de ferias continuam separados e fora da referencia de acompanhamento."
+    "Botao para aplicar o nome da etapa e as datas do ultimo acompanhamento ao rascunho do comentario.",
+    "Correcao preserva imagens e formatacao, atua apenas em campos correspondentes e permite desfazer.",
+    "O comentario continua sujeito a revisao e envio pelo usuario."
   ]
 }

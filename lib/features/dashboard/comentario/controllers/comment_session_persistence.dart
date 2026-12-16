@@ -181,6 +181,9 @@ extension _CommentSessionPersistence on _CommentSession {
             : (imagemBase64 != null ? <String>[imagemBase64!] : <String>[]),
         'blocosComentario': blocosParaPersistir(),
         'tipoComentario': tipoComentario,
+        'modeloDescricao': modeloDescricaoSelecionado,
+        'etapaComentario':
+            commentStageNameFromText(editorController.document.toPlainText()),
         'percentualRealizado':
             parseCommentPercentage(percentualController.text),
         'percentuaisTrabalhos': workPercentages.draft,

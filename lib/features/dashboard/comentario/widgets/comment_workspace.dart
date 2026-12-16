@@ -400,201 +400,267 @@ extension _CommentWorkspace on _CommentSession {
                               child: Padding(
                                 padding: EdgeInsets.all(paddingConteudo),
                                 child: CommentBodyViewport(
+                                    minimumHeight: telaCompacta ? 720 : 520,
                                     child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(
-                                      child: Container(
-                                        width: double.infinity,
-                                        padding: EdgeInsets.all(paddingCard),
-                                        decoration: BoxDecoration(
-                                          color: AppPalette.surface,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          border:
-                                              Border.all(color: CoresApp.borda),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            const SizedBox.shrink(),
-
-                                            // Mantido oculto: os mesmos controles foram
-                                            // reposicionados na seção de anexos abaixo.
-                                            _buildCommentStages(
-                                                dialogContext: dialogContext,
-                                                setDialogState: setDialogState),
-
-                                            const SizedBox(height: 10),
-
-                                            CommentStagePanel(
-                                              compact: true,
-                                              autoLoad: true,
-                                              editorChanges: editorController,
-                                              currentStageName: () =>
-                                                  commentStageNameFromText(
-                                                      editorController.document
-                                                          .toPlainText()),
-                                              load: loadCommentStages,
-                                              allowed: stageAllowed,
-                                              onInvalidated: () =>
-                                                  commentStage = null,
-                                              disabled: salvando ||
-                                                  testandoEdesk ||
-                                                  enviandoEdesk,
-                                              onSelected: (stage) {
-                                                if (!stageAllowed()) {
-                                                  return;
-                                                }
-                                                applyCommentStage(
-                                                    editorController, stage);
-                                                commentStage = stage;
-                                              },
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: Container(
+                                            width: double.infinity,
+                                            padding:
+                                                EdgeInsets.all(paddingCard),
+                                            decoration: BoxDecoration(
+                                              color: AppPalette.surface,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                  color: CoresApp.borda),
                                             ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const SizedBox.shrink(),
+                                                if (telaCompacta) ...[
+                                                  SizedBox(
+                                                      height: 160,
+                                                      child: PreviousSentCommentPanel(
+                                                          reference:
+                                                              commentReference,
+                                                          editorChanges:
+                                                              editorController,
+                                                          currentText: () =>
+                                                              editorController
+                                                                  .document
+                                                                  .toPlainText(),
+                                                          compact: true)),
+                                                  const SizedBox(height: 8),
+                                                ],
 
-                                            // Descrição do comentário
-                                            _buildCommentEditorActions(
-                                                dialogContext: dialogContext,
-                                                setDialogState: setDialogState,
-                                                seletorImagemExcelAnexo:
-                                                    seletorImagemExcelAnexo,
-                                                botaoAcaoAnexo: botaoAcaoAnexo),
+                                                // Mantido oculto: os mesmos controles foram
+                                                // reposicionados na seção de anexos abaixo.
+                                                _buildCommentStages(
+                                                    dialogContext:
+                                                        dialogContext,
+                                                    setDialogState:
+                                                        setDialogState),
 
-                                            Wrap(
-                                                spacing: 8,
-                                                runSpacing: 4,
-                                                crossAxisAlignment:
-                                                    WrapCrossAlignment.center,
-                                                children: [
-                                                  for (var i = 0;
-                                                      i <
-                                                          additionalBlocks
-                                                              .length;
-                                                      i++)
-                                                    InputChip(
-                                                        label: Text(
-                                                            '${additionalBlocks[i].title} \u00b7 separado'),
-                                                        onPressed: (salvando ||
-                                                                testandoEdesk ||
-                                                                enviandoEdesk)
-                                                            ? null
-                                                            : () async {
-                                                                final value = await editCommentAdditionalBlock(
-                                                                    dialogContext,
-                                                                    modelosDescricao,
-                                                                    project.subTasks ??
-                                                                        [],
-                                                                    initial:
-                                                                        additionalBlocks[
-                                                                            i]);
-                                                                if (value ==
-                                                                        null ||
-                                                                    !dialogContext
-                                                                        .mounted ||
-                                                                    !stageAllowed()) {
-                                                                  return;
-                                                                }
-                                                                setDialogState(
-                                                                    () {
-                                                                  if (value
-                                                                      .separate) {
-                                                                    additionalBlocks[
-                                                                            i] =
-                                                                        value;
-                                                                  } else {
+                                                const SizedBox(height: 10),
+
+                                                CommentStagePanel(
+                                                  compact: true,
+                                                  autoLoad: true,
+                                                  editorChanges:
+                                                      editorController,
+                                                  currentStageName: () =>
+                                                      commentStageNameFromText(
+                                                          editorController
+                                                              .document
+                                                              .toPlainText()),
+                                                  load: loadCommentStages,
+                                                  allowed: stageAllowed,
+                                                  onInvalidated: () =>
+                                                      commentStage = null,
+                                                  disabled: salvando ||
+                                                      testandoEdesk ||
+                                                      enviandoEdesk,
+                                                  onSelected: (stage) {
+                                                    if (!stageAllowed()) {
+                                                      return;
+                                                    }
+                                                    applyCommentStage(
+                                                        editorController,
+                                                        stage);
+                                                    commentStage = stage;
+                                                  },
+                                                ),
+
+                                                // Descrição do comentário
+                                                _buildCommentEditorActions(
+                                                    dialogContext:
+                                                        dialogContext,
+                                                    setDialogState:
+                                                        setDialogState,
+                                                    seletorImagemExcelAnexo:
+                                                        seletorImagemExcelAnexo,
+                                                    botaoAcaoAnexo:
+                                                        botaoAcaoAnexo),
+
+                                                Wrap(
+                                                    spacing: 8,
+                                                    runSpacing: 4,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment
+                                                            .center,
+                                                    children: [
+                                                      for (var i = 0;
+                                                          i <
+                                                              additionalBlocks
+                                                                  .length;
+                                                          i++)
+                                                        InputChip(
+                                                            label: Text(
+                                                                '${additionalBlocks[i].title} \u00b7 separado'),
+                                                            onPressed: (salvando ||
+                                                                    testandoEdesk ||
+                                                                    enviandoEdesk)
+                                                                ? null
+                                                                : () async {
+                                                                    final value = await editCommentAdditionalBlock(
+                                                                        dialogContext,
+                                                                        modelosDescricao,
+                                                                        project.subTasks ??
+                                                                            [],
+                                                                        initial:
+                                                                            additionalBlocks[i]);
+                                                                    if (value ==
+                                                                            null ||
+                                                                        !dialogContext
+                                                                            .mounted ||
+                                                                        !stageAllowed()) {
+                                                                      return;
+                                                                    }
+                                                                    setDialogState(
+                                                                        () {
+                                                                      if (value
+                                                                          .separate) {
+                                                                        additionalBlocks[i] =
+                                                                            value;
+                                                                      } else {
+                                                                        additionalBlocks
+                                                                            .removeAt(i);
+                                                                        final offset =
+                                                                            editorController.document.length -
+                                                                                1;
+                                                                        final text =
+                                                                            '\n${value.title}\n${value.text}\n';
+                                                                        editorController.replaceText(
+                                                                            offset,
+                                                                            0,
+                                                                            text,
+                                                                            TextSelection.collapsed(offset: offset + text.length));
+                                                                      }
+                                                                    });
+                                                                  },
+                                                            onDeleted: (salvando ||
+                                                                    testandoEdesk ||
+                                                                    enviandoEdesk)
+                                                                ? null
+                                                                : () => setDialogState(() =>
                                                                     additionalBlocks
                                                                         .removeAt(
-                                                                            i);
-                                                                    final offset =
-                                                                        editorController.document.length -
-                                                                            1;
-                                                                    final text =
-                                                                        '\n${value.title}\n${value.text}\n';
-                                                                    editorController.replaceText(
-                                                                        offset,
-                                                                        0,
-                                                                        text,
-                                                                        TextSelection.collapsed(
-                                                                            offset:
-                                                                                offset + text.length));
-                                                                  }
-                                                                });
-                                                              },
-                                                        onDeleted: (salvando ||
-                                                                testandoEdesk ||
-                                                                enviandoEdesk)
-                                                            ? null
-                                                            : () => setDialogState(() =>
-                                                                additionalBlocks
-                                                                    .removeAt(
-                                                                        i))),
-                                                ]),
-                                            CommentWorkPercentagesEditor(
-                                              model: workPercentages,
-                                              enabled: !(salvando ||
-                                                  testandoEdesk ||
-                                                  enviandoEdesk),
-                                              changed: () =>
-                                                  setDialogState(() {}),
-                                            ),
-                                            const SizedBox(height: 5),
-
-                                            const SizedBox(height: 4),
-                                            // Editor principal no estilo Word.
-                                            // Ocupa TODO o espaço vertical livre do painel esquerdo.
-                                            // A barra de anexos/ações permanece ancorada na parte inferior.
-                                            Expanded(
-                                              child: Container(
-                                                width: double.infinity,
-                                                decoration: BoxDecoration(
-                                                  color: CoresTelas.fundoModal,
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                      color: CoresApp.borda),
+                                                                            i))),
+                                                    ]),
+                                                CommentWorkPercentagesEditor(
+                                                  model: workPercentages,
+                                                  enabled: !(salvando ||
+                                                      testandoEdesk ||
+                                                      enviandoEdesk),
+                                                  changed: () =>
+                                                      setDialogState(() {}),
                                                 ),
-                                                clipBehavior: Clip.antiAlias,
-                                                child: Column(
-                                                  children: [
-                                                    // =================================================
-                                                    // BARRA DE FORMATAÇÃO RICA
-                                                    // A formatação é aplicada ao bloco de texto atual.
-                                                    // Ao inserir uma tabela/imagem, o bloco é consolidado
-                                                    // mantendo fonte, tamanho e estilos escolhidos.
-                                                    // =================================================
-                                                    _buildCommentEditorToolbar(
-                                                        setDialogState:
-                                                            setDialogState,
-                                                        dialogContext:
-                                                            dialogContext),
-                                                    _buildCommentEditorDocument(
-                                                        dialogContext:
-                                                            dialogContext,
-                                                        setDialogState:
-                                                            setDialogState),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
+                                                const SizedBox(height: 5),
 
-                                            if (imagensBase64.isNotEmpty) ...[
-                                              _buildCommentAttachments(
-                                                  dialogContext: dialogContext,
-                                                  setDialogState:
-                                                      setDialogState),
-                                            ],
-                                          ],
+                                                const SizedBox(height: 4),
+                                                // Editor principal no estilo Word.
+                                                // Ocupa TODO o espaço vertical livre do painel esquerdo.
+                                                // A barra de anexos/ações permanece ancorada na parte inferior.
+                                                Expanded(
+                                                  child: Container(
+                                                    width: double.infinity,
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          CoresTelas.fundoModal,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                      border: Border.all(
+                                                          color:
+                                                              CoresApp.borda),
+                                                    ),
+                                                    clipBehavior:
+                                                        Clip.antiAlias,
+                                                    child: Column(
+                                                      children: [
+                                                        // =================================================
+                                                        // BARRA DE FORMATAÇÃO RICA
+                                                        // A formatação é aplicada ao bloco de texto atual.
+                                                        // Ao inserir uma tabela/imagem, o bloco é consolidado
+                                                        // mantendo fonte, tamanho e estilos escolhidos.
+                                                        // =================================================
+                                                        _buildCommentEditorToolbar(
+                                                            setDialogState:
+                                                                setDialogState,
+                                                            dialogContext:
+                                                                dialogContext),
+                                                        Expanded(
+                                                            child:
+                                                                CommentEditorComparisonLayout(
+                                                          editor:
+                                                              Column(children: [
+                                                            _buildCommentEditorDocument(
+                                                                dialogContext:
+                                                                    dialogContext,
+                                                                setDialogState:
+                                                                    setDialogState),
+                                                          ]),
+                                                          comparison: CommentDateDifferencesPanel(
+                                                              reference:
+                                                                  commentReference,
+                                                              editorChanges:
+                                                                  editorController,
+                                                              currentText: () =>
+                                                                  editorController
+                                                                      .document
+                                                                      .toPlainText(),
+                                                              enabled:
+                                                                  modeloDescricaoSelecionado !=
+                                                                      null),
+                                                        )),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+
+                                                if (imagensBase64
+                                                    .isNotEmpty) ...[
+                                                  _buildCommentAttachments(
+                                                      dialogContext:
+                                                          dialogContext,
+                                                      setDialogState:
+                                                          setDialogState),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                    if (!telaCompacta && historicoVisivel) ...[
-                                      const SizedBox(width: 20),
-                                      construirPainelHistoricoIntegrado(),
-                                    ],
-                                  ],
-                                )),
+                                        if (!telaCompacta) ...[
+                                          const SizedBox(width: 12),
+                                          SizedBox(
+                                              width: (larguraFinal * .32)
+                                                  .clamp(280.0, 430.0),
+                                              child: Column(children: [
+                                                Expanded(
+                                                    child: PreviousSentCommentPanel(
+                                                        reference:
+                                                            commentReference,
+                                                        editorChanges:
+                                                            editorController,
+                                                        currentText: () =>
+                                                            editorController
+                                                                .document
+                                                                .toPlainText())),
+                                                if (historicoVisivel) ...[
+                                                  const SizedBox(height: 8),
+                                                  Expanded(
+                                                      child:
+                                                          construirPainelHistoricoIntegrado()),
+                                                ],
+                                              ])),
+                                        ],
+                                      ],
+                                    )),
                               ),
                             ),
                             _buildCommentFooter(

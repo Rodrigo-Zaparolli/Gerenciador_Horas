@@ -1,7 +1,7 @@
 {
   "changes": [
-    "Calendario de trabalho salvo na conta, com recuperacao das ferias e dias uteis ao iniciar o sistema.",
-    "Migracao do calendario local e aviso de sincronizacao pendente, com opcao de tentar novamente.",
-    "Metricas e Evolucao de horas usam o calendario sincronizado da mesma conta."
+    "Novo comentario mostra o ultimo envio confirmado do projeto durante a edicao, com texto, data e imagens.",
+    "Ao escolher um modelo, divergencias de datas aparecem ao lado do editor e acompanham as alteracoes do texto.",
+    "Comparacao usa campos correspondentes do ultimo envio da mesma etapa, sem alterar datas automaticamente."
   ]
 }

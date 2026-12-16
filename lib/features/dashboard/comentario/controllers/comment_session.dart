@@ -11,6 +11,7 @@ class _CommentSession {
   late final _ComentarioRichTextController comentarioController;
   late final quill.QuillController editorController;
   late final String? stageOwner;
+  late final CommentReferenceController commentReference;
   late CommentStage? commentStage;
   late final FocusNode editorFocusNode;
   late final ScrollController editorScrollController;
@@ -80,6 +81,18 @@ class _CommentSession {
     comentarioController = _ComentarioRichTextController();
     editorController = quill.QuillController.basic();
     stageOwner = FirebaseAuth.instance.currentUser?.uid;
+    commentReference = CommentReferenceController(
+        allowed: stageAllowed,
+        load: () => FirebaseFirestore.instance
+            .collection('users')
+            .doc(stageOwner)
+            .collection('projects')
+            .doc(project.id.trim())
+            .collection('comentarios_edesk')
+            .snapshots()
+            .map((snapshot) => snapshot.docs
+                .map((doc) => {...doc.data(), 'id': doc.id})
+                .toList()));
     commentStage = null;
     editorFocusNode = FocusNode();
     editorScrollController = ScrollController();
@@ -186,6 +199,7 @@ class _CommentSession {
   /// Same cleanup order as the original modal completion callback.
   void _dispose() {
     editorOpen = false;
+    commentReference.dispose();
     stopCommentPaste();
     editorController.removeListener(sincronizarEstadoEditor);
     workPercentages.dispose();

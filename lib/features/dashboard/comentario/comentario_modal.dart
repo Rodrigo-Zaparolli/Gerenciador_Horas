@@ -15,6 +15,7 @@ import 'client_contacts.dart';
 import 'comment_contact_insert.dart';
 import '../../../core/config/pilot_feature_access.dart';
 import 'comment_template.dart';
+import '../../../domain/models/comment_category.dart';
 import 'controllers/comment_reference_controller.dart';
 import 'widgets/comment_reference_panels.dart';
 import 'comment_stage.dart';

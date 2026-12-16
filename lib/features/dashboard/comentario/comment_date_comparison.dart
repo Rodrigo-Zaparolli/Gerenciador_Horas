@@ -1,4 +1,5 @@
 import '../../../data/services/project_update_service.dart';
+import '../../../domain/models/comment_category.dart';
 
 String normalizeCommentField(String text) {
   const accents = 'áàâãäéèêëíìîïóòôõöúùûüç';
@@ -22,6 +23,7 @@ class SentCommentReference {
   final String id;
   final DateTime sentAt;
   final Map<String, dynamic> data;
+  bool get isVacationNotice => isVacationComment(data);
   String get text => data['comentario']?.toString() ?? '';
   String? get stage =>
       commentReferenceStage(text) ?? data['etapaComentario']?.toString();

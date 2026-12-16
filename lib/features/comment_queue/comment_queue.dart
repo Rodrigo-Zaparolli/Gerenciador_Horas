@@ -1,5 +1,6 @@
 import '../dashboard/comentario/comment_work_percentages.dart';
 import 'dart:convert';
+import '../../domain/models/comment_category.dart';
 import 'package:crypto/crypto.dart';
 import '../../data/services/edesk_service.dart';
 
@@ -44,19 +45,28 @@ class QueuedComment {
   List<String> get images => (data['images'] as List).cast<String>();
   Map<String, dynamic> get snapshot =>
       Map<String, dynamic>.from(data['snapshot'] as Map);
+
   /// Large editor snapshots already live in the immutable queue chunks.
   /// Keep only searchable metadata in the history document (Firestore 1 MiB).
   Map<String, dynamic> get historySnapshot {
-    if (utf8.encode(jsonEncode(snapshot)).length <= 750000) return snapshot;
+    if (utf8.encode(jsonEncode(snapshot)).length <= 750000) {
+      return {
+        ...snapshot,
+        if (isVacationComment(snapshot)) ...commentCategoryFields(snapshot),
+      };
+    }
     return {
       'comentario': snapshot['comentario'] ?? text,
       'tipoComentario': snapshot['tipoComentario'] ?? type,
       'percentualRealizado': snapshot['percentualRealizado'],
       'projetoId': projectId,
       'queueSnapshotId': id,
+      if (isVacationComment(snapshot)) ...commentCategoryFields(snapshot),
     };
   }
-  List<Map<String, dynamic>> get percentages => validateCommentWorkPercentages(data['percentuaisTrabalhos']);
+
+  List<Map<String, dynamic>> get percentages =>
+      validateCommentWorkPercentages(data['percentuaisTrabalhos']);
   double? get percentage => (data['percentage'] as num?)?.toDouble();
   String? get imagePayload => images.isEmpty
       ? null
@@ -127,7 +137,8 @@ abstract class CommentQueueStore {
   Stream<List<QueueEntry>> watch();
   Future<QueueEntry?> get(String id);
   Future<bool> enqueue(QueuedComment comment);
-  Future<void> savePercentageReceipt(String id, List<Map<String, dynamic>> results) async {}
+  Future<void> savePercentageReceipt(
+      String id, List<Map<String, dynamic>> results) async {}
   Future<QueuedComment> load(String id);
   Future<String?> claim(String id);
   Future<void> finish(String id, String attempt, String state, String message);
@@ -194,7 +205,11 @@ class CommentQueueRunner {
         await store.finish(id, attempt, state, result.message);
         changed?.call();
         if (result.percentageResults.isNotEmpty) {
-          try { await store.savePercentageReceipt(id, result.percentageResults); } catch (_) { historyFailures.add(id); }
+          try {
+            await store.savePercentageReceipt(id, result.percentageResults);
+          } catch (_) {
+            historyFailures.add(id);
+          }
         }
         if (state == 'sent' || state == 'percentagePending') {
           try {
@@ -207,7 +222,11 @@ class CommentQueueRunner {
         if (state != 'sent') break;
       }
     } finally {
-      try { await finishBatch?.call(); } catch (_) { cleanupFailed = true; }
+      try {
+        await finishBatch?.call();
+      } catch (_) {
+        cleanupFailed = true;
+      }
       running = false;
       changed?.call();
     }

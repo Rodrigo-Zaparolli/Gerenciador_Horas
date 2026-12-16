@@ -1,7 +1,7 @@
 {
   "changes": [
-    "Novo comentario mostra o ultimo envio confirmado do projeto durante a edicao, com texto, data e imagens.",
-    "Ao escolher um modelo, divergencias de datas aparecem ao lado do editor e acompanham as alteracoes do texto.",
-    "Comparacao usa campos correspondentes do ultimo envio da mesma etapa, sem alterar datas automaticamente."
+    "Comunicados de ferias ficam em historico proprio, acessivel pelo painel do comentario.",
+    "Ultimo acompanhamento e comparacao de datas desconsideram os avisos de ferias, inclusive modelos antigos reconhecidos.",
+    "Os registros originais sao preservados e os novos comunicados recebem identificacao no historico."
   ]
 }

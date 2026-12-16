@@ -362,8 +362,10 @@ extension _CommentSessionDelivery on _CommentSession {
 
     final identidadeDoEnvio = identidadeConteudoAtual();
     final idDoComentarioEnviado = comentarioSelecionadoId;
+    final dadosCapturados = capturarComentario();
     final dadosDoEnvio = <String, dynamic>{
-      ...capturarComentario(),
+      ...dadosCapturados,
+      ...commentCategoryFields(dadosCapturados),
       'modoExecucao': 'Envio',
       'projetoId': project.id.trim(),
     };
@@ -411,7 +413,9 @@ extension _CommentSessionDelivery on _CommentSession {
       }
       if (enviar && (resultado.confirmed || resultado.commentPublished)) {
         unawaited(UsageRecorder.instance.record('comments', 'comment_published',
-          outcome: 'success', projectId: project.id, expectedUid: firebaseUser.uid));
+            outcome: 'success',
+            projectId: project.id,
+            expectedUid: firebaseUser.uid));
         void registrarPublicacao() {
           idComentarioEnviadoParaSalvar = idDoComentarioEnviado;
           comentarioEnviadoParaSalvar = {

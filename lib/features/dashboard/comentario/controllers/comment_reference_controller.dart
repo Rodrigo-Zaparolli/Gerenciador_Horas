@@ -12,13 +12,22 @@ class CommentReferenceController extends ChangeNotifier {
   List<SentCommentReference> sent = [];
   bool loading = true, failed = false, _disposed = false;
   int _generation = 0;
-  SentCommentReference? get latest =>
-      allowed() && sent.isNotEmpty ? sent.first : null;
+  List<SentCommentReference> get notices =>
+      allowed() ? sent.where((item) => item.isVacationNotice).toList() : [];
+  SentCommentReference? get latest {
+    if (!allowed()) return null;
+    for (final item in sent) {
+      if (!item.isVacationNotice) return item;
+    }
+    return null;
+  }
+
   SentCommentReference? baseline(String? stage) {
     if (!allowed()) return null;
     if (stage == null || stage.trim().isEmpty) return latest;
     final key = normalizeCommentField(stage);
     for (final item in sent) {
+      if (item.isVacationNotice) continue;
       if (normalizeCommentField(item.stage ?? '') == key) return item;
     }
     return null;

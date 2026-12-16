@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_palette.dart';
+import '../../../../domain/models/comment_category.dart';
 import '../comment_date_comparison.dart';
 import '../controllers/comment_reference_controller.dart';
 
@@ -38,10 +39,24 @@ class PreviousSentCommentPanel extends StatelessWidget {
                 Icon(Icons.history, size: 17, color: AppPalette.accent),
                 const SizedBox(width: 7),
                 const Expanded(
-                    child: Text('Último comentário enviado',
+                    child: Text('Último comentário de acompanhamento',
                         style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700)))
               ]),
+              TextButton.icon(
+                  key: const ValueKey('vacation-comment-history'),
+                  style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      textStyle: const TextStyle(fontSize: 11)),
+                  onPressed: !reference.allowed()
+                      ? null
+                      : () => showDialog<void>(
+                          context: context,
+                          builder: (_) => VacationCommentHistoryDialog(
+                              reference: reference)),
+                  icon: const Icon(Icons.beach_access_outlined, size: 16),
+                  label: Text(
+                      'Comunicados de férias (${reference.notices.length})')),
               const SizedBox(height: 8),
               if (!reference.allowed())
                 const Text('A conta mudou. Reabra o comentário.')
@@ -58,7 +73,7 @@ class PreviousSentCommentPanel extends StatelessWidget {
                 ])
               else if (latest == null)
                 const Text(
-                    'Nenhum comentário enviado registrado neste projeto.',
+                    'Nenhum comentário de acompanhamento enviado neste projeto.',
                     style: TextStyle(fontSize: 11))
               else ...[
                 Text(
@@ -100,7 +115,7 @@ class PreviousSentCommentPanel extends StatelessWidget {
                   Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Text(
-                          'Envios confirmados pelo sistema. Rascunhos e tentativas com erro ficam fora desta referência.',
+                          'Atualizações confirmadas do projeto. Os comunicados de férias têm histórico próprio.',
                           style: TextStyle(
                               fontSize: 10, color: AppPalette.secondary))),
               ],
@@ -210,6 +225,9 @@ class CommentDateDifferencesPanel extends StatelessWidget {
           status = 'A conta mudou.';
         } else if (!enabled) {
           status = 'Selecione um modelo para comparar as datas.';
+        } else if (isVacationComment({'comentario': text})) {
+          status =
+              'Comunicados de férias não são usados na comparação do projeto.';
         } else if (reference.loading) {
           status = 'Carregando histórico…';
         } else if (reference.failed) {
@@ -288,6 +306,70 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                   ],
                 ])));
       });
+}
+
+class VacationCommentHistoryDialog extends StatelessWidget {
+  const VacationCommentHistoryDialog({super.key, required this.reference});
+  final CommentReferenceController reference;
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+          title: const Text('Comunicados de férias'),
+          content: SizedBox(
+              width: 620,
+              height: MediaQuery.sizeOf(context).height * .6,
+              child: ListenableBuilder(
+                  listenable: reference,
+                  builder: (_, __) {
+                    if (!reference.allowed()) {
+                      return const Text('A conta mudou. Reabra o comentário.');
+                    }
+                    if (reference.loading) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (reference.failed) {
+                      return Center(
+                          child: TextButton(
+                              onPressed: reference.retry,
+                              child: const Text(
+                                  'Não foi possível carregar. Tentar novamente')));
+                    }
+                    final notices = reference.notices;
+                    if (notices.isEmpty) {
+                      return const Text(
+                          'Nenhum comunicado de férias enviado neste projeto.');
+                    }
+                    return ListView.separated(
+                        itemCount: notices.length,
+                        separatorBuilder: (_, __) => const Divider(height: 24),
+                        itemBuilder: (_, index) {
+                          final item = notices[index];
+                          return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    '${referenceDate(item.sentAt)} às '
+                                    '${item.sentAt.hour.toString().padLeft(2, '0')}:${item.sentAt.minute.toString().padLeft(2, '0')} · Enviado',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 4),
+                                Text(
+                                    '${item.data['usuario'] ?? ''} · ${item.data['tipoComentario'] ?? ''}',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppPalette.secondary)),
+                                const SizedBox(height: 10),
+                                SelectableText(item.text,
+                                    style: const TextStyle(
+                                        fontSize: 13, height: 1.5)),
+                              ]);
+                        });
+                  })),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Fechar'))
+          ]);
 }
 
 /// Places the date check in the editor's right gutter; stacks in narrow windows.

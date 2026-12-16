@@ -1,7 +1,7 @@
 {
   "changes": [
-    "Comunicados de ferias ficam em historico proprio, acessivel pelo painel do comentario.",
-    "Ultimo acompanhamento e comparacao de datas desconsideram os avisos de ferias, inclusive modelos antigos reconhecidos.",
-    "Os registros originais sao preservados e os novos comunicados recebem identificacao no historico."
+    "Comparacao de datas usa o mesmo ultimo acompanhamento exibido ao lado do editor, sem bloquear por nomes de etapas diferentes.",
+    "Nome de etapa diferente gera aviso para conferencia, mantendo a comparacao e o realce das datas.",
+    "Comunicados de ferias continuam separados e fora da referencia de acompanhamento."
   ]
 }

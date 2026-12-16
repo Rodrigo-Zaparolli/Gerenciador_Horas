@@ -23,14 +23,9 @@ class CommentReferenceController extends ChangeNotifier {
   }
 
   SentCommentReference? baseline(String? stage) {
-    if (!allowed()) return null;
-    if (stage == null || stage.trim().isEmpty) return latest;
-    final key = normalizeCommentField(stage);
-    for (final item in sent) {
-      if (item.isVacationNotice) continue;
-      if (normalizeCommentField(item.stage ?? '') == key) return item;
-    }
-    return null;
+    // Always compare with the same confirmed follow-up shown in the sidebar.
+    // Template stage names can be generic or differ from the project's label.
+    return latest;
   }
 
   void retry() {

@@ -124,11 +124,7 @@ class PreviousSentCommentPanel extends StatelessWidget {
 
   TextSpan _highlight(SentCommentReference latest) {
     final current = currentText?.call();
-    final stage = current == null ? null : commentReferenceStage(current);
-    final changed = current == null ||
-            (stage != null &&
-                normalizeCommentField(stage) !=
-                    normalizeCommentField(latest.stage ?? ''))
+    final changed = current == null
         ? <String>{}
         : CommentDateComparison(latest.text, current)
             .differences
@@ -216,6 +212,11 @@ class CommentDateDifferencesPanel extends StatelessWidget {
       builder: (context, _) {
         final text = currentText();
         final baseline = reference.baseline(commentReferenceStage(text));
+        final currentStage = commentReferenceStage(text);
+        final differentStage = currentStage != null &&
+            baseline?.stage != null &&
+            normalizeCommentField(currentStage) !=
+                normalizeCommentField(baseline!.stage!);
         final comparison = baseline == null
             ? null
             : CommentDateComparison(baseline.text, text);
@@ -233,7 +234,8 @@ class CommentDateDifferencesPanel extends StatelessWidget {
         } else if (reference.failed) {
           status = 'Histórico indisponível. Não foi possível comparar.';
         } else if (baseline == null) {
-          status = 'Nenhum envio confirmado desta etapa para comparar.';
+          status =
+              'Nenhum acompanhamento confirmado neste projeto para comparar.';
         } else if (comparison!.comparableFields == 0) {
           status = 'Sem datas correspondentes para comparar.';
         } else if (changes.isEmpty) {
@@ -262,6 +264,16 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                                 fontSize: 11, fontWeight: FontWeight.w700)))
                   ]),
                   const SizedBox(height: 6),
+                  if (enabled &&
+                      differentStage &&
+                      !reference.failed &&
+                      !reference.loading) ...[
+                    Text(
+                        'O nome da etapa difere do último acompanhamento. Confira a referência ao lado.',
+                        style:
+                            TextStyle(fontSize: 10, color: AppPalette.warning)),
+                    const SizedBox(height: 8),
+                  ],
                   if (status != null)
                     Text(status, style: const TextStyle(fontSize: 11))
                   else ...[

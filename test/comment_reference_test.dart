@@ -18,6 +18,65 @@ Map<String, dynamic> sent(String id, int day, String stage,
     };
 
 void main() {
+  testWidgets(
+      'Plugin model compares the screenshot dates despite a different stage name',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const previous = 'PROGRESSO DESTE PROJETO:\n'
+        'Etapa atual do projeto: Desenvolvimento Plugin Raizen Solid Synctec Nesting\n'
+        'Dia de início: 25/11/2026\nDia de finalização: 22/01/2027\nPercentual: 75%';
+    const current = 'Etapa atual do projeto: Desenvolvimento Plugin\n'
+        'Dia de início: 06/07/2026\nDia de finalização: 15/12/2026\nPercentual: 80%';
+    final reference = CommentReferenceController(
+        allowed: () => true,
+        load: () => Stream.value([
+              {...sent('plugin', 10, 'unused'), 'comentario': previous},
+            ]));
+    final editor = TextEditingController(text: current);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Row(children: [
+      Expanded(
+          child: CommentDateDifferencesPanel(
+              reference: reference,
+              editorChanges: editor,
+              currentText: () => editor.text,
+              enabled: true)),
+      SizedBox(
+          width: 430,
+          child: PreviousSentCommentPanel(
+              reference: reference,
+              editorChanges: editor,
+              currentText: () => editor.text)),
+    ]))));
+    await tester.pumpAndSettle();
+    expect(find.text('2 alterações'), findsOneWidget);
+    for (final value in [
+      'Anterior: 25/11/2026',
+      'Novo: 06/07/2026',
+      'Anterior: 22/01/2027',
+      'Novo: 15/12/2026'
+    ]) {
+      expect(find.text(value), findsOneWidget);
+    }
+    expect(
+        find.text(
+            'O nome da etapa difere do último acompanhamento. Confira a referência ao lado.'),
+        findsOneWidget);
+    final old = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(
+        old.textSpan!.children!
+            .whereType<TextSpan>()
+            .where((s) => s.style?.backgroundColor != null)
+            .length,
+        2);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    reference.dispose();
+    editor.dispose();
+  });
   test('confirmed send date wins over draft dates and later edits', () {
     final rows = [
       sent('sent', 15, 'Implantação')..['dataHora'] = DateTime(2027),
@@ -62,7 +121,8 @@ void main() {
         'Férias: 19/12/2026 a 06/01/2027', 'Férias: 21/12/2026 a 05/01/2027');
     expect(diff.differences.length, 2);
   });
-  test('history stream updates latest and keeps stage-specific baseline',
+  test(
+      'history stream compares with displayed follow-up even when stage names differ',
       () async {
     final stream = StreamController<List<Map<String, dynamic>>>();
     final reference = CommentReferenceController(
@@ -71,8 +131,8 @@ void main() {
         [sent('old', 14, 'Implantação'), sent('new', 16, 'Desenvolvimento')]);
     await Future<void>.delayed(Duration.zero);
     expect(reference.latest?.id, 'new');
-    expect(reference.baseline('implantacao')?.id, 'old');
-    expect(reference.baseline('Contato inicial'), isNull);
+    expect(reference.baseline('implantacao')?.id, 'new');
+    expect(reference.baseline('Contato inicial')?.id, 'new');
     stream.add([sent('sent-now', 17, 'Implantação')]);
     await Future<void>.delayed(Duration.zero);
     expect(reference.latest?.id, 'sent-now');

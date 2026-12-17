@@ -13,6 +13,40 @@ from edesk_adv import validate_adv_request, create_work, save_and_confirm_work
 
 
 class AdvWorkTest(unittest.TestCase):
+    def test_video_work_tab_loads_grid_only_after_locate_without_saving(self):
+        from edesk_adv import existing_work
+        from playwright.sync_api import sync_playwright
+        os.environ['PLAYWRIGHT_BROWSERS_PATH'] = str(ROOT / 'python/ms-playwright')
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for already_created in (False, True):
+                    with self.subTest(already_created=already_created):
+                        row = ('<tr><td><a onclick="btnSelTra()">11</a></td>'
+                               '<td>Programação</td><td>Go Live</td><td>Implantação Finalizada</td></tr>') if already_created else ''
+                        page.set_content('''<script>
+                          window.busy=false;window.searched=0;window.saved=0;
+                          window.Sys={WebForms:{PageRequestManager:{getInstance:()=>({get_isInAsyncPostBack:()=>window.busy})}}};
+                          function openTab(){window.busy=true;setTimeout(()=>{document.querySelector('#cph1_rpvTrabalhos').hidden=false;window.busy=false},100)}
+                          function loadWorks(){window.searched++;window.busy=true;setTimeout(()=>{
+                            document.querySelector('#results').innerHTML=window.gridHtml;window.busy=false},150)}
+                          </script><div class="rtsLevel1"><a class="rtsLink" href="#" onclick="openTab();return false">Trabalhos (11)</a></div>
+                          <button onclick="window.saved++">Salvar</button>
+                          <div id="cph1_rpvTrabalhos" hidden>
+                          <select><option>Situações Ativas Exceto Concluídas</option><option>Todas as situações</option></select>
+                          <table><tr><td>Atendente</td><td><input id="att"></td></tr></table>
+                          <a href="#" onclick="loadWorks();return false">Localizar</a>
+                          <div id="results"></div></div>''')
+                        page.evaluate('(html)=>window.gridHtml=html',
+                            '<table id="cph1_gvwTra"><tr><th>ID</th><th>Tipo de Trabalho</th>'
+                            '<th>Equipe de Trabalho</th><th>Assunto</th></tr>' + row + '</table>')
+                        self.assertEqual(existing_work(page, 'Implantação Finalizada'), '11' if already_created else None)
+                        self.assertEqual(page.evaluate('window.searched'), 1)
+                        self.assertEqual(page.evaluate('window.saved'), 0)
+            finally:
+                browser.close()
+
     def test_work_filter_accepts_visible_link_image_and_delayed_postback(self):
         from edesk_adv import existing_work
         from playwright.sync_api import sync_playwright
@@ -150,9 +184,9 @@ class AdvWorkTest(unittest.TestCase):
                           <tr><td>Equipe de Trabalho</td><td><select id="e"><option>Consultoria Promob</option><option>Go Live</option></select></td></tr>
                           <tr><td>Assunto do trabalho</td><td><input id="s"></td></tr>
                           <tr><td>Detalhamento do trabalho</td><td><textarea id="d"></textarea></td></tr></table>
-                          <button onclick="document.querySelector('[role=dialog]').hidden=false">Salvar</button>
-                          <div role="dialog" hidden><p>Confirma o cadastro?</p>
-                          <button onclick="this.disabled=true;fetch(location.href,{method:'POST',body:JSON.stringify({subject:s.value,description:d.value,team:e.value})})">Sim</button>
+                          <button onclick="document.querySelector('.rwWindowContent').hidden=false">Salvar</button>
+                          <div class="rwWindowContent" hidden><p>Este trabalho não está vinculado a nenhuma fase. Prosseguir assim?</p>
+                          <input type="button" value="Sim" onclick="this.disabled=true;fetch(location.href,{method:'POST',body:JSON.stringify({subject:s.value,description:d.value,team:e.value})})">
                           <button>Não</button></div>''')
                     else:
                         extra = '''<tr><td><a onclick="/* btnSelTra */">12</a></td><td>Programação</td><td>Go Live</td><td>Implantação Finalizada</td></tr>''' if saved else ''

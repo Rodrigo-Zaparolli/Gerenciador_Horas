@@ -29,7 +29,7 @@ def request_identity(page, number):
 
 def existing_work(page, subject):
     from edesk_conferencia import show_works
-    show_works(page)
+    show_works(page, require_rows=False)
     # Duplicate checks must include completed work and other attendants.
     filters = [s for s in page.locator('select').all() if s.is_visible()
         and 'Todas as situações' in s.locator('option').all_text_contents()]
@@ -68,6 +68,7 @@ def existing_work(page, subject):
     locate.click()
     page.wait_for_function("() => document.readyState!=='loading'&&!window.Sys?.WebForms?.PageRequestManager?.getInstance?.()?.get_isInAsyncPostBack?.()")
     table = page.locator('#cph1_gvwTra')
+    table.wait_for(state='visible', timeout=15000)
     if table.locator('a[href*="Page$"],.rgPager').count():
         raise RuntimeError('A tabela de trabalhos está paginada. Confira a duplicidade no E-Desk antes de criar.')
     rows = table.evaluate(r'''table => {
@@ -288,7 +289,8 @@ def main():
             source, row, opened = localizar_solicitacao_validada(page, context, str(data['solicitacao']))
             selected = abrir_trabalho(source, context, row, str(data['solicitacao']), '',
                 pagina_solicitacao_preaberta=opened, abrir_retroativo=False,
-                somente_solicitacao=True, validar_solicitacao=show_works)
+                somente_solicitacao=True,
+                validar_solicitacao=lambda page: show_works(page, require_rows=False))
             result = create_work(selected, data)
         finally:
             context.close()

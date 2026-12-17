@@ -81,7 +81,7 @@ class AuditLookupError(RuntimeError):
         super().__init__(self.MESSAGES[code])
 
 
-def show_works(page):
+def show_works(page, *, require_rows=True):
     page.wait_for_load_state('domcontentloaded', timeout=15000)
     page.wait_for_function("() => !window.Sys?.WebForms?.PageRequestManager?.getInstance?.()?.get_isInAsyncPostBack?.()", timeout=15000)
     table = page.locator('#cph1_gvwTra')
@@ -108,6 +108,16 @@ def show_works(page):
             tabs[0].click(timeout=15000)
         except Exception as error:
             raise AuditLookupError('work_tab') from error
+    if not require_rows:
+        # ADV must first clear the work filters and press Localizar. In this
+        # view E-Desk can show the filters while no work table exists yet.
+        if __package__:
+            from .edesk_mensal import action_control
+        else:
+            from edesk_mensal import action_control
+        panel = page.locator('#cph1_rpvTrabalhos')
+        action_control(page, 'Localizar', panel if panel.count() == 1 and panel.is_visible() else None)
+        return
     try:
         table.wait_for(state='visible', timeout=15000)
         # A header-only table may already be visible before Telerik delivers

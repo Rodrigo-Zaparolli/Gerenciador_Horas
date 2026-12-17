@@ -1,7 +1,7 @@
 {
   "changes": [
-    "Percentual de progresso tambem aparece nas divergencias, com o valor anterior e o valor do comentario atual.",
-    "Botao de correcao pode aplicar nome, datas e percentual anteriores ao texto, preservando a opcao de desfazer.",
-    "Comparacao considera campos de progresso identificados e mantem percentuais de desconto e outros textos intactos."
+    "Integracao 101: corrige criacao de trabalho ADV quando a aba Trabalhos abre com filtros, sem tabela carregada.",
+    "Consulta Localizar e conferencia de duplicidade antecedem qualquer cadastro do ADV.",
+    "Instaladores e copias de publicacao foram separados da pasta build para preservar os arquivos ao limpar a compilacao."
   ]
 }

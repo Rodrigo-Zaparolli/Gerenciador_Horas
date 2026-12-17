@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
-  "version": "100",
+  "version": "101",
   "status": "released",
   "changes": [
+    "ADV: consulta Localizar antes de exigir a tabela de trabalhos, corrigindo a aba que abre somente com filtros e preservando a conferencia de duplicidade.",
     "Planilha: calcula edicoes em lote e reutiliza o status conferido depois de salvar, evitando uma abertura extra do Excel.",
     "Preserva backups, formulas, macros e verificacao da revisao antes de substituir a planilha.",
     "V02: corrige captura do cronograma quando o clipboard esta ocupado.",

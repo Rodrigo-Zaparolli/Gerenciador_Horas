@@ -17,7 +17,7 @@ from integration_release import release, package_name
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_NUMBER = release(ROOT)['version']
 PACKAGE_VERSION = 'beta-pilot-' + PACKAGE_NUMBER
-PACKAGE = Path(sys.argv[1]).resolve(strict=True) if len(sys.argv) > 1 else ROOT / 'web/downloads' / package_name('complete', ROOT)
+PACKAGE = Path(sys.argv[1]).resolve(strict=True) if len(sys.argv) > 1 else ROOT / 'artifacts/integration' / ('v' + PACKAGE_NUMBER) / package_name('complete', ROOT)
 VALIDATION = ROOT / 'build/full-integration-validation'
 VALIDATION.mkdir(parents=True, exist_ok=True)
 

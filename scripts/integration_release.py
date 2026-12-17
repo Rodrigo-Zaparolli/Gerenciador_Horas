@@ -26,7 +26,7 @@ def package_name(kind, root=ROOT):
 
 
 def destination(kind, output_dir=None, root=ROOT):
-    folder = Path(output_dir) if output_dir is not None else Path(root) / 'web/downloads'
+    folder = Path(output_dir) if output_dir is not None else Path(root) / 'artifacts' / 'integration' / ('v' + release(root)['version'])
     target = folder / package_name(kind, root)
     if target.exists():
         raise FileExistsError(f'Pacote existente preservado: {target}. Use outro diretorio de saida.')

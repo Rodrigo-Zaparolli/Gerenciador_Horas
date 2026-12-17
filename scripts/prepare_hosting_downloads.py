@@ -35,8 +35,8 @@ def prepare():
             if source not in known:
                 redirects.append({'source': source, 'destination': f'/downloads/{prefix}{version}.zip', 'type': 302})
                 known.add(source)
-    archive = ROOT / 'build/hosting-download-archive'
-    archive.mkdir(exist_ok=True)
+    archive = ROOT / 'artifacts/integration/archive'
+    archive.mkdir(parents=True, exist_ok=True)
     count = 0
     for package in downloads.glob('*.zip'):
         match = re.fullmatch(r'(integracao-edesk-completa-windows-v|abertura-local-windows-v|atualizacao-integracao-completa-)([0-9]+)\.zip', package.name)

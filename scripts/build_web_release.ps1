@@ -1,9 +1,9 @@
-param([string]$FlutterPath = 'C:\src\flutter\bin\flutter.bat', [string]$BaseHref = '/', [switch]$PersonalPilot, [string]$PackageDirectory = '')
+param([string]$FlutterPath = 'C:\src\flutter\bin\flutter.bat', [string]$BaseHref = '/', [switch]$PersonalPilot, [string]$PackageDirectory = '', [switch]$ValidateOnly)
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'integration_release.ps1')
 $integrationRelease = Get-IntegrationRelease -Root $projectDirectory
-if ([string]::IsNullOrWhiteSpace($PackageDirectory)) { $PackageDirectory = Join-Path $projectDirectory 'web\downloads' }
+if ([string]::IsNullOrWhiteSpace($PackageDirectory)) { $PackageDirectory = Join-Path $projectDirectory "artifacts\integration\v$($integrationRelease.version)" }
 $packageNumber = $integrationRelease.version
 $packageInputs = @{}
 foreach ($kind in @('update', 'complete', 'opener')) {
@@ -12,6 +12,7 @@ foreach ($kind in @('update', 'complete', 'opener')) {
     Test-IntegrationPackage -Path $source -Release $integrationRelease -Kind $kind
     $packageInputs[$name] = $source
 }
+if ($ValidateOnly) { Write-Output "INTEGRATION_PACKAGES_OK: $PackageDirectory"; return }
 $releaseIdentifier = [Guid]::NewGuid().ToString('N')
 $notesPath = Join-Path $projectDirectory 'release-notes.json'
 $releaseNotes = Get-Content -LiteralPath $notesPath -Raw -Encoding UTF8 | ConvertFrom-Json

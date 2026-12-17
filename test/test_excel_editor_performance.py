@@ -125,6 +125,20 @@ class ExcelEditorPerformanceTests(unittest.TestCase):
         self.assertFalse(self.openings)
         self.assertIn('external change', self.path.read_text())
 
+    def test_status_reuses_verified_read_and_rejects_external_change(self):
+        with self.context():
+            read = editor.edit(self.path, {'action': 'excel-editor-read', 'serviceType': 'Enterprise'})
+            request = {'action': 'excel-editor-preview', 'serviceType': 'Enterprise',
+                       'revision': read['revision'], 'changes': []}
+            with patch.object(editor, 'status_preview', side_effect=AssertionError('unnecessary Excel read')):
+                result = editor.edit(self.path, request)
+            self.assertEqual(result['statusPreview'], read['statusPreview'])
+            self.assertEqual(len(self.openings), 1)
+            self.path.write_text(json.dumps({'A1': 'changed externally'}))
+            with self.assertRaises(ValueError):
+                editor.edit(self.path, request)
+            self.assertEqual(len(self.openings), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

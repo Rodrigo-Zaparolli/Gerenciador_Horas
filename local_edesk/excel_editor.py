@@ -26,7 +26,7 @@ from xml.sax.saxutils import escape
 lock = threading.Lock()
 BASE = datetime(1899, 12, 30)
 _read_cache = OrderedDict()
-_READ_CACHE_SECONDS = 30
+_READ_CACHE_SECONDS = 300
 
 
 def read_cache_key(path, body, digest):
@@ -94,8 +94,11 @@ def workbook(path, writable=False):
         app.EnableEvents = False
         app.DisplayAlerts = False
         app.AskToUpdateLinks = False
+        from edesk_bot.excel_preview import disable_printer_communication, use_normal_view
+        disable_printer_communication(app)
         book = app.Workbooks.Open(str(Path(path).resolve()), UpdateLinks=0,
                                  ReadOnly=not writable, IgnoreReadOnlyRecommended=True)
+        use_normal_view(book)
         if writable and book.ReadOnly:
             raise ValueError('A cópia da planilha está bloqueada para edição.')
         handles = [_ExcelHandle(app), _ExcelHandle(book)]
@@ -967,8 +970,12 @@ def edit(path, body):
         # Creating a writable copy, scanning all fields and forcing a complete
         # recalculation here needlessly held the global Excel lock.
         if previewing and body.get('changes') == []:
-            with workbook(path) as (_, book):
-                preview = status_preview(book, body.get('serviceType'), body.get('sheetNames'))
+            hit = cached_read(read_cache_key(path, body, original))
+            if hit is not None and 'statusPreview' in hit:
+                preview = hit['statusPreview']
+            else:
+                with workbook(path) as (_, book):
+                    preview = status_preview(book, body.get('serviceType'), body.get('sheetNames'))
             if revision(path) != original:
                 raise ValueError('O arquivo mudou durante a previa. Recarregue para conferir.')
             return {'preview': True, 'statusPreview': preview, 'revision': original,

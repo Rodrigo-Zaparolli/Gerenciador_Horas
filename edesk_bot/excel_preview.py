@@ -22,6 +22,23 @@ XL_PICTURE = -4147
 XL_BITMAP = 2
 
 
+def disable_printer_communication(excel):
+    # This dedicated instance does not print. Do not change the user's printer.
+    try:
+        excel.PrintCommunication = False
+    except Exception:
+        pass  # Older Excel versions may not expose this property.
+
+
+def use_normal_view(workbook):
+    # Saved page-layout views can request a printer just to activate a sheet.
+    try:
+        for index in range(1, workbook.Windows.Count + 1):
+            workbook.Windows(index).View = 1  # xlNormalView
+    except Exception:
+        pass
+
+
 # ============================================================
 # LOG
 # ============================================================
@@ -313,6 +330,7 @@ def renderizar_intervalo_excel(
         excel.EnableEvents = False
         excel.AskToUpdateLinks = False
         excel.AutomationSecurity = 3
+        disable_printer_communication(excel)
 
         try:
             workbook = excel.Workbooks.Open(
@@ -325,6 +343,7 @@ def renderizar_intervalo_excel(
         except Exception as error:
             raise RuntimeError('O Excel iniciou, mas não conseguiu abrir a planilha vinculada. Confira se o arquivo está disponível neste PC e se exige senha ou está bloqueado.') from error
 
+        use_normal_view(workbook)
         abas = [str(workbook.Worksheets(i).Name) for i in range(1, workbook.Worksheets.Count + 1)]
         nome_resolvido = resolver_nome_aba(nome_aba, abas)
         worksheet = workbook.Worksheets(nome_resolvido)

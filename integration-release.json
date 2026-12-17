@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
-  "version": "101",
+  "version": "102",
   "status": "released",
   "changes": [
+    "Excel: desativa comunicacao de impressao na instancia dedicada, usa visualizacao normal e reutiliza status da mesma revisao sem reabrir a planilha.",
     "ADV: consulta Localizar antes de exigir a tabela de trabalhos, corrigindo a aba que abre somente com filtros e preservando a conferencia de duplicidade.",
     "Planilha: calcula edicoes em lote e reutiliza o status conferido depois de salvar, evitando uma abertura extra do Excel.",
     "Preserva backups, formulas, macros e verificacao da revisao antes de substituir a planilha.",
@@ -10,7 +11,7 @@
     "Horas: aguarda atualizacao do formulario e permite comentario opcional.",
     "V01: salva senhas como texto literal sem alterar o formato da celula protegida.",
     "Senhas da planilha aceitam caracteres especiais como texto literal, sem executar formulas.",
-    "Corrige a edi\u00e7\u00e3o das datas de in\u00edcio e fim no checklist Professional, preservando as f\u00f3rmulas originais.",
+    "Corrige a edição das datas de início e fim no checklist Professional, preservando as fórmulas originais.",
     "Finalizar no E-Desk: Terminar e Voltar no trabalho selecionado, com verificacao da situacao gravada e sem concluir a solicitacao.",
     "ADV: reconhece Localizar como link, imagem ou botao dentro de Trabalhos e aguarda a atualizacao ASP.NET, mantendo a verificacao de duplicidade antes de Inserir.",
     "Abrir no E-Desk: localiza a solicitacao pelo ID com a sessao atual, valida o cabecalho e deixa a janela aberta para uso, sem gravacao automatica.",

@@ -2,15 +2,18 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'comment_date_comparison.dart';
+import 'comment_percentage_comparison.dart';
 import 'comment_native_document.dart';
 
 class CommentReferenceCorrection {
-  CommentReferenceCorrection(this.before, this.after, this.selection,
-      this.dateCount, this.nameChanged);
+  CommentReferenceCorrection(
+      this.before, this.after, this.selection, this.dateCount, this.nameChanged,
+      {this.percentageCount = 0});
   final List<dynamic> before, after;
   final TextSelection selection;
   final int dateCount;
   final bool nameChanged;
+  final int percentageCount;
   bool undo(QuillController editor) {
     // A delayed action must never erase text typed after the correction.
     if (jsonEncode(editor.document.toDelta().toJson()) != jsonEncode(after)) {
@@ -25,8 +28,10 @@ CommentReferenceCorrection? correctCommentFromReference(
     QuillController editor, SentCommentReference previous) {
   final text = editor.document.toPlainText();
   final dates = CommentDateComparison(previous.text, text).differences;
+  final percentages =
+      CommentPercentageComparison(previous.text, text).differences;
   final edits = <({int start, int length, String value})>[
-    for (final date in dates)
+    for (final date in [...dates, ...percentages])
       (start: date.start, length: date.length, value: date.previous),
   ];
   final stagePattern = RegExp(
@@ -71,5 +76,6 @@ CommentReferenceCorrection? correctCommentFromReference(
   copy.dispose();
   applyNativeCommentDocument(editor, after, selection);
   return CommentReferenceCorrection(before, editor.document.toDelta().toJson(),
-      selection, dates.length, nameChanged);
+      selection, dates.length, nameChanged,
+      percentageCount: percentages.length);
 }

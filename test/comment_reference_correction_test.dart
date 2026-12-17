@@ -76,6 +76,7 @@ void main() {
     final controller = editor();
     final receipt = correctCommentFromReference(controller, previous())!;
     expect(receipt.dateCount, 2);
+    expect(receipt.percentageCount, 1);
     expect(receipt.nameChanged, isTrue);
     final text = controller.document.toPlainText();
     expect(
@@ -85,7 +86,7 @@ void main() {
     expect(text, contains('Dia de início: 25/11/2026'));
     expect(text, contains('Dia de finalização: 22/01/2027'));
     expect(text, contains('Outro registro: 15/12/2026'));
-    expect(text, contains('Percentual: 80%'));
+    expect(text, contains('Percentual: 75%'));
     expect(text, startsWith('Olá 👋!'));
     final operations = controller.document.toDelta().toJson();
     expect(operations.where((op) => op['insert'] is Map).single['insert'],
@@ -171,7 +172,7 @@ void main() {
       await tester.ensureVisible(fix);
       await tester.tap(fix);
       await tester.pumpAndSettle();
-      expect(find.text('Nenhuma divergência nas datas comparadas.'),
+      expect(find.text('Nenhuma divergência nos campos comparados.'),
           findsOneWidget);
       expect(fix, findsNothing);
       final undo = find.byKey(const ValueKey('undo-comment-reference'));

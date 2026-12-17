@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../domain/models/comment_category.dart';
 import '../comment_date_comparison.dart';
+import '../comment_percentage_comparison.dart';
 import '../controllers/comment_reference_controller.dart';
 
 String referenceDate(DateTime value) =>
@@ -126,25 +127,27 @@ class PreviousSentCommentPanel extends StatelessWidget {
     final current = currentText?.call();
     final changed = current == null
         ? <String>{}
-        : CommentDateComparison(latest.text, current)
-            .differences
-            .map((d) => d.previous)
-            .toSet();
+        : [
+            ...CommentDateComparison(latest.text, current).differences,
+            ...CommentPercentageComparison(latest.text, current).differences
+          ].map((d) => d.previous).toSet();
     final spans = <TextSpan>[];
     var position = 0;
-    for (final match
-        in CommentDateComparison.datePattern.allMatches(latest.text)) {
+    final pattern = RegExp(
+        '${CommentDateComparison.datePattern.pattern}|${CommentPercentageComparison.pattern.pattern}');
+    for (final match in pattern.allMatches(latest.text)) {
       if (match.start > position) {
         spans.add(TextSpan(text: latest.text.substring(position, match.start)));
       }
       spans.add(TextSpan(
           text: match.group(0),
-          style:
-              changed.contains(CommentDateComparison.validDate(match.group(0)!))
-                  ? TextStyle(
-                      backgroundColor: AppPalette.warning.withValues(alpha: .2),
-                      fontWeight: FontWeight.w600)
-                  : null));
+          style: changed.contains(match.group(0)!.contains('%')
+                  ? CommentPercentageComparison.normalized(match.group(0)!)
+                  : CommentDateComparison.validDate(match.group(0)!))
+              ? TextStyle(
+                  backgroundColor: AppPalette.warning.withValues(alpha: .2),
+                  fontWeight: FontWeight.w600)
+              : null));
       position = match.end;
     }
     spans.add(TextSpan(text: latest.text.substring(position)));
@@ -226,7 +229,13 @@ class CommentDateDifferencesPanel extends StatelessWidget {
         final comparison = baseline == null
             ? null
             : CommentDateComparison(baseline.text, text);
-        final changes = comparison?.differences ?? [];
+        final percentageComparison = baseline == null
+            ? null
+            : CommentPercentageComparison(baseline.text, text);
+        final changes = [
+          ...?comparison?.differences,
+          ...?percentageComparison?.differences
+        ];
         final needsName = baseline?.stage?.trim().isNotEmpty == true &&
             baseline!.stage!.trim() != currentStage?.trim();
         final canCorrect = enabled &&
@@ -251,10 +260,12 @@ class CommentDateDifferencesPanel extends StatelessWidget {
         } else if (baseline == null) {
           status =
               'Nenhum acompanhamento confirmado neste projeto para comparar.';
-        } else if (comparison!.comparableFields == 0) {
-          status = 'Sem datas correspondentes para comparar.';
+        } else if (comparison!.comparableFields +
+                percentageComparison!.comparableFields ==
+            0) {
+          status = 'Sem datas ou percentuais correspondentes para comparar.';
         } else if (changes.isEmpty) {
-          status = 'Nenhuma divergência nas datas comparadas.';
+          status = 'Nenhuma divergência nos campos comparados.';
         }
         final color =
             status == null ? AppPalette.warning : AppPalette.secondary;
@@ -274,7 +285,7 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                     Icon(Icons.event_note_outlined, size: 16, color: color),
                     const SizedBox(width: 5),
                     const Expanded(
-                        child: Text('Divergências de datas',
+                        child: Text('Divergências',
                             style: TextStyle(
                                 fontSize: 11, fontWeight: FontWeight.w700)))
                   ]),
@@ -322,7 +333,7 @@ class CommentDateDifferencesPanel extends StatelessWidget {
                         key: const ValueKey('correct-comment-reference'),
                         onPressed: busy ? null : onCorrect,
                         icon: const Icon(Icons.auto_fix_high, size: 16),
-                        label: const Text('Usar nome e datas anteriores',
+                        label: const Text('Usar nome, datas e % anteriores',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 11))),
                   ],

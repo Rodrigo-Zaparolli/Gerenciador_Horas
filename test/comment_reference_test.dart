@@ -52,12 +52,14 @@ void main() {
               currentText: () => editor.text)),
     ]))));
     await tester.pumpAndSettle();
-    expect(find.text('2 alterações'), findsOneWidget);
+    expect(find.text('3 alterações'), findsOneWidget);
     for (final value in [
       'Anterior: 25/11/2026',
       'Novo: 06/07/2026',
       'Anterior: 22/01/2027',
-      'Novo: 15/12/2026'
+      'Novo: 15/12/2026',
+      'Anterior: 75%',
+      'Novo: 80%'
     ]) {
       expect(find.text(value), findsOneWidget);
     }
@@ -71,7 +73,7 @@ void main() {
             .whereType<TextSpan>()
             .where((s) => s.style?.backgroundColor != null)
             .length,
-        2);
+        3);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     reference.dispose();
@@ -207,7 +209,7 @@ void main() {
       editor.text =
           'Etapa atual do projeto: Implantação\nEntrega prevista: 18/12/2026';
       await tester.pumpAndSettle();
-      expect(find.text('Nenhuma divergência nas datas comparadas.'),
+      expect(find.text('Nenhuma divergência nos campos comparados.'),
           findsOneWidget);
       if (width > 1000) {
         final text = tester.widget<SelectableText>(find.byType(SelectableText));

@@ -42,13 +42,13 @@ extension _CommentSessionSettings on _CommentSession {
     if (correction == null) {
       ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(
           content:
-              Text('Não há nome ou datas correspondentes para corrigir.')));
+              Text('Não há nome, datas ou percentual correspondentes para corrigir.')));
       return;
     }
     setDialogState(() => lastReferenceCorrection = correction);
     ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
         content: const Text(
-            'Nome e datas atualizados no rascunho usando o último acompanhamento.'),
+            'Nome, datas e percentual atualizados no rascunho usando o último acompanhamento.'),
         duration: const Duration(seconds: 10),
         action: SnackBarAction(
             label: 'Desfazer',

@@ -2,11 +2,12 @@
 from flask import Flask, jsonify, request
 from waitress import serve
 from local_edesk.authentication import verify_token
+from local_edesk.integration_identity import installed_identity
 from local_edesk.diagnostics import file_failure
 from local_edesk.local_files import execute, SUPPORTED_ACTIONS, PROTOCOL_VERSION, SPREADSHEET_LAYOUTS, PROJECT_ROOT_MOVE, VERIFIED_PROJECT_MOVE, SPREADSHEET_SHEET_NAMES, DURABLE_LINKS, PROJECT_LINK_RECOVERY
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 32768
+app.config['MAX_CONTENT_LENGTH'] = 15 * 1024 * 1024
 ORIGINS = {'https://gerenciador-horas.web.app', 'https://gerenciador-horas.firebaseapp.com'}
 
 
@@ -41,7 +42,7 @@ def health():
         mode='files-only', busy=False, excelMirror='preview' in SUPPORTED_ACTIONS,
         nativeActions=sorted(SUPPORTED_ACTIONS), nativeFilesVersion=PROTOCOL_VERSION,
         nativeSpreadsheetLayouts=list(SPREADSHEET_LAYOUTS), projectRootMove=PROJECT_ROOT_MOVE,
-        verifiedProjectMove=VERIFIED_PROJECT_MOVE, nativeSpreadsheetSheetNames=SPREADSHEET_SHEET_NAMES)
+        verifiedProjectMove=VERIFIED_PROJECT_MOVE, nativeSpreadsheetSheetNames=SPREADSHEET_SHEET_NAMES, **installed_identity())
 
 
 @app.post('/api/local-files')
@@ -58,6 +59,8 @@ def open_files():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify(message='Solicitação inválida.'), 400
+    if (request.content_length or 0) > 32768 and body.get('action') != 'orientation-upload':
+        return jsonify(message='Solicitação local muito grande.'), 413
     try:
         from local_edesk.account_authorization import denied_for
         denial = denied_for(user, token, request.path, body)

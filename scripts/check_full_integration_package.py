@@ -22,6 +22,8 @@ VALIDATION = ROOT / 'build/full-integration-validation'
 VALIDATION.mkdir(parents=True, exist_ok=True)
 
 with zipfile.ZipFile(PACKAGE) as archive:
+    for source in ['local_edesk/orientation_files.py', 'local_edesk/integration_identity.py']:
+        assert archive.read(source) == (ROOT / source).read_bytes(), f'Package module mismatch: {source}'
     assert archive.read('local_edesk/__init__.py') == (ROOT / 'local_edesk/__init__.py').read_bytes()
     for name in archive.namelist():
         path = Path(name)

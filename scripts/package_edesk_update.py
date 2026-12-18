@@ -18,6 +18,8 @@ FILES = (
     'edesk_bot/edesk_ns_interno.py',
     'edesk_bot/edesk_adv.py', 'edesk_bot/edesk_mensal.py', 'edesk_bot/edesk_finalizar.py',
     'local_edesk/sharepoint_browser.py', 'local_edesk/request_browser.py',
+    'local_edesk/orientation_files.py',
+    'local_edesk/integration_identity.py',
     'local_edesk/beta_voice.py', 'scripts/setup_beta_voice.ps1',
     'local_edesk/diagnostics.py', 'edesk_bot/operation_log.py',
     'edesk_bot/edesk_fases.py', 'edesk_bot/phase_confirmation.py',

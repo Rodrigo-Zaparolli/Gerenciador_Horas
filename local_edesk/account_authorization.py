@@ -71,6 +71,11 @@ def denied_for(user, token, path, body, *, local=True):
         return None if policy['beta'] else 'Assistente BETA nao liberado para esta conta.'
     if path in {'/api/local-files', '/api/sharepoint/names'}:
         action = body.get('action', '')
+        if action.startswith('orientation-'):
+            writing = action in {'orientation-upload', 'orientation-delete'}
+            if action == 'orientation-delete' and not policy['allowDelete']:
+                return 'A exclusão de arquivos não está liberada para esta conta.'
+            return None if permits(uid, data, 'orientations', write=writing) else 'Sem permissão para os arquivos de orientações.'
         module = 'projects' if action.startswith('project-move') or action == 'create-folder' else 'spreadsheets'
         writing = action in {'excel-editor-write', 'project-move-commit', 'create-folder', 'link-candidate'}
         return None if permits(uid, data, module, write=writing) else 'Sem permissao para esta operacao de arquivos.'

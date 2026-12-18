@@ -56,6 +56,7 @@ operation_status = {}
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
 if LOCAL_MODE:
+    from local_edesk.integration_identity import installed_identity
     app.logger.setLevel(logging.INFO)
 
 
@@ -152,6 +153,7 @@ def health_check():
                   'projectRootMove': getattr(local_files, 'PROJECT_ROOT_MOVE', False),
                   'verifiedProjectMove': getattr(local_files, 'VERIFIED_PROJECT_MOVE', False),
                   'nativeFilesVersion': getattr(local_files, 'PROTOCOL_VERSION', None)}
+        native.update(installed_identity())
     return jsonify({"status": "ok", "service": "gerenciador-horas-edesk",
                     "commentPercentage": True,
                     "commentPercentageReceipt": True,

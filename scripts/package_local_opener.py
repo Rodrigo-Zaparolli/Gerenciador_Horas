@@ -47,7 +47,7 @@ def package(complete=False, output_dir=None):
             if source.is_relative_to(SITE.resolve()):
                 add(source, 'python/Lib/site-packages/' + source.relative_to(SITE.resolve()).as_posix())
     for name in ['local_edesk/account_authorization.py', 'cloud_run/account_policy.py', 'cloud_run/admin_routes.py', 'local_edesk/diagnostics.py', 'local_edesk/files_server.py', 'local_edesk/local_files.py', 'local_edesk/authentication.py', 'local_edesk/excel_mirror.py', 'local_edesk/excel_editor.py', 'local_edesk/stage_dates.py', 'local_edesk/implantation_update.py', 'local_edesk/timeline_dates.py', 'local_edesk/project_documents.py', 'local_edesk/plan_rows.py', 'local_edesk/activity_report.py', 'local_edesk/templates/relatorio-consultoria.docx', 'local_edesk/consultoria_rows.py', 'local_edesk/project_archive.py', 'local_edesk/backup_policy.py', 'edesk_bot/excel_preview.py',
-                 'scripts/start_local_files.ps1', 'scripts/stop_local_files.ps1', 'scripts/migrate_integration_data.py']:
+                 'local_edesk/integration_identity.py', 'local_edesk/orientation_files.py', 'scripts/start_local_files.ps1', 'scripts/stop_local_files.ps1', 'scripts/migrate_integration_data.py']:
         add(ROOT / name, name)
     if complete:
         add(ROOT / 'local_edesk/request_browser.py', 'local_edesk/request_browser.py')

@@ -41,6 +41,8 @@ PROJECT_ROOT_MOVE = True
 VERIFIED_PROJECT_MOVE = True
 SPREADSHEET_SHEET_NAMES = True
 SUPPORTED_ACTIONS = frozenset({'authorize', 'pick-file', 'pick-folder', 'create-folder', 'open', 'read', 'preview', 'excel-editor-read', 'excel-editor-write', 'excel-editor-preview', 'excel-editor-sheets', 'project-move-prepare', 'project-move-commit', 'project-document', 'link-status', 'discover-workbooks', 'link-candidate'})
+ORIENTATION_ACTIONS = frozenset({'orientation-folder', 'orientation-status', 'orientation-upload', 'orientation-read', 'orientation-delete'})
+SUPPORTED_ACTIONS = SUPPORTED_ACTIONS | ORIENTATION_ACTIONS
 
 
 def _absolute_windows_path(value):
@@ -360,6 +362,12 @@ def execute(uid, body, verified_user=None):
     action = body.get('action')
     if action not in SUPPORTED_ACTIONS:
         raise ValueError('Ação local inválida.')
+    if action in ORIENTATION_ACTIONS:
+        if not verified_user or verified_user.get('sub') != uid:
+            raise PermissionError('Entre na sua conta para acessar os PDFs.')
+        import sys
+        from local_edesk.orientation_files import execute as orientation_execute
+        return orientation_execute(sys.modules[__name__], uid, body)
     reference = body.get('reference')
     if action in {'link-status', 'discover-workbooks', 'link-candidate'}:
         return _inspect(uid, action, reference, body)

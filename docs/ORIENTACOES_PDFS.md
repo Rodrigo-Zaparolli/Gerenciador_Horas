@@ -4,6 +4,8 @@ A página usa os componentes Flutter e o tema atual do aplicativo. No desktop a 
 
 ## Dados e compatibilidade
 
+O upload exige um bucket Firebase Storage provisionado e regras de acesso publicadas para o proprietário. O endereço em `firebase_options.dart` sozinho não cria o bucket. A ativação do Storage exige plano Blaze e uma conta de faturamento; essa alteração precisa de autorização explícita do responsável. A prévia e os testes em memória não validam essa infraestrutura. Na conferência de 18/12/2026, o projeto estava sem bucket e com faturamento desabilitado; a ativação ficou pendente de decisão do responsável.
+
 - Os documentos continuam em `users/{uid}/orientacoes` no Firestore. Texto e imagens antigas mantêm seu formato; campos antigos adicionais também são preservados ao editar.
 - Campos novos: `category`, `pinned`, `updatedAt` e `pdfs`. Ausência desses campos significa categoria Geral, sem fixação, data anterior desconhecida e lista vazia de PDFs.
 - Cada PDF guarda `name`, `size`, `reference` e, opcionalmente, `pages`. Não são gravados bytes nem base64 de PDF no documento ou no armazenamento local.

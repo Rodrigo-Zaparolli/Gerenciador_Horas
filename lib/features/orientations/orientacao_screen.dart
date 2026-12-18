@@ -8,6 +8,7 @@ import '../../core/theme/app_appearance.dart';
 import '../../shared/widgets/cabecalho.dart';
 import 'orientation_content.dart';
 import 'orientation_document.dart';
+import 'orientation_file_error.dart';
 import 'orientation_repository.dart';
 
 class OrientacaoScreen extends StatefulWidget {
@@ -768,9 +769,7 @@ class _OrientationEditorState extends State<_OrientationEditor> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => error = e is FormatException
-            ? e.message
-            : 'Não foi possível anexar "$name". Confira sua conexão e o acesso aos arquivos.');
+        setState(() => error = orientationFileError(e, name));
       }
     } finally {
       if (mounted) setState(() => pending--);

@@ -1,1964 +1,982 @@
-import '../../shared/widgets/redesign_components.dart';
-import '../../shared/widgets/compact_resource_card.dart';
-import 'package:gerenciador_horas/core/theme/app_visuals.dart';
-import 'orientation_content.dart';
-import 'package:gerenciador_horas/core/theme/app_appearance.dart';
-import 'package:gerenciador_horas/core/theme/app_palette.dart';
 import 'dart:async';
 import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pasteboard/pasteboard.dart';
-
-import 'package:gerenciador_horas/core/theme/cores_app.dart';
-import 'package:gerenciador_horas/data/services/firebase_service.dart';
-import 'package:gerenciador_horas/shared/widgets/cabecalho.dart';
-
-class OrientacaoModel {
-  final String id;
-
-  String titulo;
-
-  final TextEditingController controller;
-
-  bool expandido;
-  bool editandoTitulo;
-
-  late TextEditingController tituloController;
-
-  Offset posicao;
-
-  double largura;
-  double alturaTexto;
-
-  List<String> imagens;
-
-  OrientacaoModel({
-    required this.id,
-    required this.titulo,
-    required String textoInicial,
-    this.expandido = true,
-    this.editandoTitulo = false,
-    this.posicao = const Offset(50, 50),
-    this.largura = 600.0,
-    this.alturaTexto = 500.0,
-    List<String>? imagens,
-  })  : controller = TextEditingController(text: textoInicial),
-        tituloController = TextEditingController(text: titulo),
-        imagens = List<String>.from(imagens ?? []);
-
-  Map<String, dynamic> toJson() {
-    return {
-      'titulo': titulo,
-      'texto': controller.text,
-      'expandido': expandido,
-      'posX': posicao.dx,
-      'posY': posicao.dy,
-      'largura': largura,
-      'alturaTexto': alturaTexto,
-      'imagens': List<String>.from(imagens),
-    };
-  }
-
-  void dispose() {
-    controller.dispose();
-    tituloController.dispose();
-  }
-}
+import '../../core/platform/orientation_files.dart';
+import '../../core/theme/app_appearance.dart';
+import '../../shared/widgets/cabecalho.dart';
+import 'orientation_content.dart';
+import 'orientation_document.dart';
+import 'orientation_repository.dart';
 
 class OrientacaoScreen extends StatefulWidget {
+  const OrientacaoScreen(
+      {super.key,
+      required this.selectedIndex,
+      required this.onSelectTab,
+      required String userName,
+      this.repository,
+      this.showHeader = true});
   final int selectedIndex;
   final ValueChanged<int> onSelectTab;
-
-  const OrientacaoScreen({
-    super.key,
-    required this.selectedIndex,
-    required this.onSelectTab,
-    required String userName,
-  });
-
+  final OrientationRepository? repository;
+  final bool showHeader;
   @override
   State<OrientacaoScreen> createState() => _OrientacaoScreenState();
 }
 
 class _OrientacaoScreenState extends State<OrientacaoScreen> {
-  final FirebaseService _firebaseService = FirebaseService();
-
-  bool _isLoading = true;
-  String? _erroCarregamento;
-
-  final List<OrientacaoModel> _orientacoes = [];
-
-  String _filtroPesquisa = '';
-
-  final TextEditingController _pesquisaController = TextEditingController();
-
-  String? _cardComFoco;
-
-  bool _colandoImagem = false;
-
-  final Map<String, Timer> _timersSalvamento = {};
-
-  final Set<String> _salvandoIds = {};
-
-  String? _ultimoSalvoId;
-
+  late final OrientationRepository repository;
+  final search = TextEditingController();
+  final List<OrientationDocument> documents = [];
+  String? selected;
+  String type = 'Todos', category = 'Todas', order = 'Mais recentes';
+  bool loading = true, busy = false;
+  String? error;
   @override
   void initState() {
     super.initState();
-    _carregarDados();
+    repository = widget.repository ?? FirebaseOrientationRepository();
+    load();
   }
-
-  // ============================================================
-  // CONVERSÕES SEGURAS
-  // ============================================================
-
-  double _toDouble(
-    dynamic value,
-    double valorPadrao,
-  ) {
-    if (value == null) {
-      return valorPadrao;
-    }
-
-    if (value is num) {
-      return value.toDouble();
-    }
-
-    if (value is String) {
-      return double.tryParse(
-            value.replaceAll(',', '.'),
-          ) ??
-          valorPadrao;
-    }
-
-    return valorPadrao;
-  }
-
-  bool _toBool(
-    dynamic value,
-    bool valorPadrao,
-  ) {
-    if (value is bool) {
-      return value;
-    }
-
-    if (value is String) {
-      final valor = value.toLowerCase().trim();
-
-      if (valor == 'true' || valor == '1') {
-        return true;
-      }
-
-      if (valor == 'false' || valor == '0') {
-        return false;
-      }
-    }
-
-    if (value is num) {
-      return value != 0;
-    }
-
-    return valorPadrao;
-  }
-
-  String _toString(
-    dynamic value,
-    String valorPadrao,
-  ) {
-    if (value == null) {
-      return valorPadrao;
-    }
-
-    return value.toString();
-  }
-
-  List<String> _toImages(dynamic value) {
-    if (value == null || value is! List) {
-      return [];
-    }
-
-    return value
-        .whereType<String>()
-        .where(
-          (item) => item.trim().isNotEmpty,
-        )
-        .toList();
-  }
-
-  // ============================================================
-  // CARREGAR DADOS
-  // ============================================================
-
-  Future<void> _carregarDados() async {
-    if (mounted) {
-      setState(() {
-        _isLoading = true;
-        _erroCarregamento = null;
-      });
-    }
-
-    try {
-      final dadosRemotos = await _firebaseService.getOrientacoes();
-
-      final List<OrientacaoModel> orientacoesCarregadas = [];
-
-      for (final item in dadosRemotos) {
-        try {
-          final String id = _toString(
-            item['id'],
-            DateTime.now().microsecondsSinceEpoch.toString(),
-          );
-
-          final String titulo = _toString(
-            item['titulo'],
-            'Orientação',
-          );
-
-          final String texto = _toString(
-            item['texto'],
-            '',
-          );
-
-          final bool expandido = _toBool(
-            item['expandido'],
-            true,
-          );
-
-          final double posX = _toDouble(
-            item['posX'],
-            50.0,
-          );
-
-          final double posY = _toDouble(
-            item['posY'],
-            50.0,
-          );
-
-          final double largura = _toDouble(
-            item['largura'],
-            600.0,
-          );
-
-          final double alturaTexto = _toDouble(
-            item['alturaTexto'],
-            500.0,
-          );
-
-          final List<String> imagens = _toImages(
-            item['imagens'],
-          );
-
-          final model = OrientacaoModel(
-            id: id,
-            titulo: titulo,
-            textoInicial: texto,
-            expandido: expandido,
-            posicao: Offset(posX, posY),
-            largura: largura.clamp(
-              350.0,
-              1100.0,
-            ),
-            alturaTexto: alturaTexto.clamp(
-              300.0,
-              850.0,
-            ),
-            imagens: imagens,
-          );
-
-          model.controller.addListener(
-            () => _agendarSalvamento(model),
-          );
-
-          orientacoesCarregadas.add(model);
-        } catch (e, stackTrace) {
-          debugPrint(
-            'ERRO AO CONVERTER ORIENTAÇÃO: $e',
-          );
-
-          debugPrint(
-            stackTrace.toString(),
-          );
-        }
-      }
-
-      if (!mounted) {
-        for (final item in orientacoesCarregadas) {
-          item.dispose();
-        }
-
-        return;
-      }
-
-      setState(() {
-        _orientacoes.clear();
-        _orientacoes.addAll(
-          orientacoesCarregadas,
-        );
-      });
-
-      if (_orientacoes.isEmpty && dadosRemotos.isEmpty) {
-        _adicionarBlocoComDetalhes(
-          id: '1',
-          titulo: 'Orientação #1',
-          texto: '',
-          pos: const Offset(40, 30),
-        );
-      }
-    } catch (e, stackTrace) {
-      debugPrint(e.toString());
-      debugPrint(stackTrace.toString());
-
-      if (mounted) {
-        setState(() {
-          _erroCarregamento = e.toString();
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  // ============================================================
-  // SALVAMENTO COM DEBOUNCE
-  // ============================================================
-
-  void _agendarSalvamento(
-    OrientacaoModel item,
-  ) {
-    _timersSalvamento[item.id]?.cancel();
-
-    _timersSalvamento[item.id] = Timer(
-      const Duration(milliseconds: 700),
-      () {
-        _salvarBloco(item);
-      },
-    );
-
-    if (mounted) {
-      setState(() {
-        _ultimoSalvoId = null;
-      });
-    }
-  }
-
-  Future<void> _salvarBloco(
-    OrientacaoModel item,
-  ) async {
-    _timersSalvamento[item.id]?.cancel();
-
-    if (mounted) {
-      setState(() {
-        _salvandoIds.add(item.id);
-      });
-    }
-
-    try {
-      await _firebaseService.saveOrientacao(
-        item.id,
-        item.toJson(),
-      );
-
-      if (mounted) {
-        setState(() {
-          _salvandoIds.remove(item.id);
-          _ultimoSalvoId = item.id;
-        });
-
-        Future.delayed(
-          const Duration(seconds: 2),
-          () {
-            if (!mounted) {
-              return;
-            }
-
-            if (_ultimoSalvoId == item.id) {
-              setState(() {
-                _ultimoSalvoId = null;
-              });
-            }
-          },
-        );
-      }
-    } catch (e) {
-      debugPrint(
-        'Erro ao salvar orientação ${item.id}: $e',
-      );
-
-      if (mounted) {
-        setState(() {
-          _salvandoIds.remove(item.id);
-        });
-      }
-    }
-  }
-
-  // ============================================================
-  // ADICIONAR BLOCO
-  // ============================================================
-
-  void _adicionarBlocoComDetalhes({
-    required String id,
-    required String titulo,
-    required String texto,
-    required Offset pos,
-    bool expandido = true,
-    double largura = 600.0,
-    double altura = 500.0,
-    List<String>? imagens,
-  }) {
-    final model = OrientacaoModel(
-      id: id,
-      titulo: titulo,
-      textoInicial: texto,
-      posicao: pos,
-      expandido: expandido,
-      largura: largura,
-      alturaTexto: altura,
-      imagens: imagens,
-    );
-
-    model.controller.addListener(
-      () => _agendarSalvamento(model),
-    );
-
-    _orientacoes.add(model);
-
-    _salvarBloco(model);
-  }
-
-  void _adicionarBloco() {
-    final novoId = DateTime.now().millisecondsSinceEpoch.toString();
-
-    final novaPos = Offset(
-      80.0 + ((_orientacoes.length % 5) * 30),
-      80.0 + ((_orientacoes.length % 5) * 30),
-    );
-
-    setState(() {
-      _adicionarBlocoComDetalhes(
-        id: novoId,
-        titulo: 'Orientação #${_orientacoes.length + 1}',
-        texto: '',
-        pos: novaPos,
-      );
-    });
-  }
-
-  // ============================================================
-  // IMAGENS
-  // ============================================================
-
-  Future<void> _adicionarImagens(OrientacaoModel item,
-      {VoidCallback? onChanged}) async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
-        withData: true,
-        type: FileType.custom,
-        allowedExtensions: [
-          'png',
-          'jpg',
-          'jpeg',
-          'webp',
-        ],
-      );
-
-      if (!mounted || result == null) {
-        return;
-      }
-
-      final List<String> novasImagens = [];
-
-      for (final file in result.files) {
-        final bytes = file.bytes;
-
-        if (bytes == null || bytes.isEmpty) {
-          continue;
-        }
-
-        final String base64Imagem = base64Encode(bytes);
-
-        String extensao = 'png';
-
-        final nome = file.name.toLowerCase();
-
-        if (nome.endsWith('.jpg') || nome.endsWith('.jpeg')) {
-          extensao = 'jpeg';
-        } else if (nome.endsWith('.webp')) {
-          extensao = 'webp';
-        }
-
-        novasImagens.add(
-          'data:image/$extensao;base64,$base64Imagem',
-        );
-      }
-
-      if (novasImagens.isEmpty) {
-        return;
-      }
-
-      setState(() {
-        item.imagens.addAll(novasImagens);
-        _cardComFoco = item.id;
-      });
-      onChanged?.call();
-
-      await _salvarBloco(item);
-    } catch (e) {
-      debugPrint(
-        'Erro ao adicionar imagem: $e',
-      );
-    }
-  }
-
-  Future<void> _colarPrint(OrientacaoModel item,
-      {VoidCallback? onChanged}) async {
-    if (_colandoImagem) {
-      return;
-    }
-
-    setState(() {
-      _cardComFoco = item.id;
-      _colandoImagem = true;
-    });
-
-    try {
-      final Uint8List? bytes = await Pasteboard.image;
-
-      if (bytes == null || bytes.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Nenhuma imagem disponível. Permita o acesso à área de transferência ou selecione uma imagem.'),
-          ));
-        }
-        return;
-      }
-
-      await _incluirPrint(item, bytes, onChanged: onChanged);
-    } catch (e) {
-      debugPrint(
-        'Erro ao colar print: $e',
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _colandoImagem = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _incluirPrint(OrientacaoModel item, Uint8List bytes,
-      {VoidCallback? onChanged}) async {
-    if (!mounted || bytes.isEmpty) return;
-    setState(
-        () => item.imagens.add('data:image/png;base64,${base64Encode(bytes)}'));
-    onChanged?.call();
-    await _salvarBloco(item);
-  }
-
-  Uint8List _decodeImagem(
-    String imagem,
-  ) {
-    try {
-      String valor = imagem;
-
-      if (valor.contains(',')) {
-        valor = valor.substring(
-          valor.indexOf(',') + 1,
-        );
-      }
-
-      return Uint8List.fromList(
-        base64Decode(valor),
-      );
-    } catch (_) {
-      return Uint8List(0);
-    }
-  }
-
-  // ============================================================
-  // VISUALIZAR IMAGEM
-  // ============================================================
-
-  void _visualizarImagem(
-    String imagem,
-  ) {
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.94),
-      builder: (context) {
-        AppAppearance.watch(context);
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(24),
-          child: Stack(
-            children: [
-              Center(
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 5.0,
-                  child: Image.memory(
-                    _decodeImagem(imagem),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) {
-                      return Container(
-                        padding: const EdgeInsets.all(30),
-                        decoration: BoxDecoration(
-                          color: CoresApp.superficie,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.broken_image_outlined,
-                              color: CoresApp.textoSecundario,
-                              size: 50,
-                            ),
-                            SizedBox(height: 12),
-                            Text(
-                              'Não foi possível visualizar esta imagem.',
-                              style: TextStyle(
-                                color: CoresApp.textoPrincipal,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Material(
-                  color: Colors.black54,
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                    },
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // ============================================================
-  // EXCLUIR BLOCO
-  // ============================================================
-
-  Future<void> _removerBloco(
-    OrientacaoModel item,
-  ) async {
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        AppAppearance.watch(context);
-        return AlertDialog(
-          backgroundColor: CoresApp.superficie,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Row(
-            children: [
-              Icon(
-                Icons.delete_outline_rounded,
-                color: CoresApp.erro,
-              ),
-              SizedBox(width: 10),
-              Text(
-                'Excluir orientação',
-                style: TextStyle(
-                  color: CoresApp.textoPrincipal,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'Deseja realmente excluir "${item.titulo}"?\n\nEssa ação não poderá ser desfeita.',
-            style: TextStyle(
-              color: CoresApp.textoSecundario,
-              height: 1.5,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: CoresApp.erro,
-                foregroundColor: AppPalette.foregroundOn(CoresApp.erro),
-              ),
-              child: const Text('Excluir'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmar != true) {
-      return;
-    }
-
-    try {
-      await _firebaseService.deleteOrientacao(
-        item.id,
-      );
-    } catch (e) {
-      debugPrint(
-        'Erro ao excluir orientação: $e',
-      );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Não foi possível excluir a orientação.',
-            ),
-          ),
-        );
-      }
-
-      return;
-    }
-
-    if (!mounted) {
-      item.dispose();
-      return;
-    }
-
-    setState(() {
-      item.dispose();
-      _orientacoes.remove(item);
-
-      if (_cardComFoco == item.id) {
-        _cardComFoco = null;
-      }
-
-      _timersSalvamento[item.id]?.cancel();
-      _timersSalvamento.remove(item.id);
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Orientação excluída com sucesso.',
-        ),
-      ),
-    );
-  }
-
-  // ============================================================
-  // MODAL
-  // ============================================================
-
-  void _abrirModalOrientacao(
-    OrientacaoModel item,
-  ) {
-    double modalWidth = item.largura;
-    double modalHeight = item.alturaTexto;
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) {
-        AppAppearance.watch(context);
-        return StatefulBuilder(
-          builder: (
-            context,
-            setStateModal,
-          ) {
-            AppAppearance.watch(context);
-
-            return Center(
-              child: Stack(
-                children: [
-                  Container(
-                    width: modalWidth,
-                    height: modalHeight,
-                    constraints: const BoxConstraints(
-                      minWidth: 350,
-                      maxWidth: 1100,
-                      minHeight: 300,
-                      maxHeight: 850,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CoresApp.superficie,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: CoresApp.borda,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          blurRadius: 30,
-                          spreadRadius: 4,
-                        ),
-                      ],
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildCabecalhoModal(
-                            item,
-                            context,
-                            setStateModal,
-                          ),
-                          Divider(
-                            color: CoresApp.borda,
-                            height: 1,
-                          ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildTituloSecao(
-                                    'CONTEÚDO',
-                                    Icons.description_outlined,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Expanded(
-                                      child: OrientationContent(
-                                    searchable: true,
-                                    controller: item.controller,
-                                    images: item.imagens,
-                                    onPasteImage: (bytes) async {
-                                      await _incluirPrint(item, bytes,
-                                          onChanged: () {
-                                        if (context.mounted)
-                                          setStateModal(() {});
-                                      });
-                                      if (context.mounted) setStateModal(() {});
-                                    },
-                                    onRemoveImage: (index) {
-                                      setStateModal(
-                                          () => item.imagens.removeAt(index));
-                                      _salvarBloco(item);
-                                    },
-                                    onOpenImage: _visualizarImagem,
-                                  )),
-                                  const SizedBox(height: 8),
-                                  Wrap(spacing: 8, children: [
-                                    TextButton.icon(
-                                        icon: const Icon(Icons.content_paste),
-                                        label: const Text('Colar print'),
-                                        onPressed: () async {
-                                          await _colarPrint(item,
-                                              onChanged: () {
-                                            if (context.mounted)
-                                              setStateModal(() {});
-                                          });
-                                          if (context.mounted)
-                                            setStateModal(() {});
-                                        }),
-                                    TextButton.icon(
-                                        icon: const Icon(
-                                            Icons.add_photo_alternate_outlined),
-                                        label: const Text('Adicionar imagem'),
-                                        onPressed: () async {
-                                          await _adicionarImagens(item,
-                                              onChanged: () {
-                                            if (context.mounted)
-                                              setStateModal(() {});
-                                          });
-                                          if (context.mounted)
-                                            setStateModal(() {});
-                                        }),
-                                  ]),
-                                ],
-                              ),
-                            ),
-                          ),
-                          _buildRodapeModal(
-                            item,
-                            modalWidth,
-                            modalHeight,
-                            context,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeDownRight,
-                      child: GestureDetector(
-                        onPanUpdate: (details) {
-                          setStateModal(() {
-                            modalWidth = (modalWidth + details.delta.dx)
-                                .clamp(350.0, 1100.0);
-
-                            modalHeight = (modalHeight + details.delta.dy)
-                                .clamp(300.0, 850.0);
-
-                            item.largura = modalWidth;
-                            item.alturaTexto = modalHeight;
-                          });
-                        },
-                        onPanEnd: (_) {
-                          _salvarBloco(item);
-                        },
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: CoresApp.primaria.withValues(alpha: 0.18),
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(12),
-                              bottomRight: Radius.circular(18),
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.open_in_full_rounded,
-                            size: 13,
-                            color: CoresApp.destaque,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildCabecalhoModal(
-    OrientacaoModel item,
-    BuildContext dialogContext,
-    StateSetter setStateModal,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        20,
-        16,
-        12,
-        14,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: CoresApp.primaria.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              Icons.lightbulb_outline_rounded,
-              color: CoresApp.primaria,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: CoresApp.textoPrincipal,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Editor de orientação',
-                  style: TextStyle(
-                    color: CoresApp.textoSecundario,
-                    fontSize: 11,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _buildIndicadorSalvamento(item),
-          IconButton(
-            tooltip: 'Editar nome da orientação',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => _renomearOrientacao(item, () {
-              if (dialogContext.mounted) setStateModal(() {});
-            }),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: 'Fechar',
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-            },
-            icon: Icon(
-              Icons.close_rounded,
-              color: CoresApp.textoSecundario,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _renomearOrientacao(
-      OrientacaoModel item, VoidCallback onChanged) async {
-    item.tituloController.text = item.titulo;
-    final form = GlobalKey<FormState>();
-    final nome = await showDialog<String>(
-        context: context,
-        builder: (context) {
-          void salvar() {
-            if (form.currentState!.validate())
-              Navigator.of(context).pop(item.tituloController.text.trim());
-          }
-
-          return AlertDialog(
-            title: const Text('Editar nome da orientação'),
-            content: Form(
-                key: form,
-                child: TextFormField(
-                  controller: item.tituloController,
-                  autofocus: true,
-                  maxLength: 150,
-                  decoration:
-                      const InputDecoration(labelText: 'Nome da orientação'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Informe um nome.'
-                      : null,
-                  onFieldSubmitted: (_) => salvar(),
-                )),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancelar')),
-              FilledButton(onPressed: salvar, child: const Text('Salvar')),
-            ],
-          );
-        });
-    if (!mounted || nome == null || nome == item.titulo) return;
-    setState(() => item.titulo = nome);
-    onChanged();
-    await _salvarBloco(item);
-  }
-
-  Widget _buildIndicadorSalvamento(
-    OrientacaoModel item,
-  ) {
-    final salvando = _salvandoIds.contains(item.id);
-
-    final salvo = _ultimoSalvoId == item.id;
-
-    if (salvando) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 13,
-            height: 13,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.8,
-              color: CoresApp.primaria,
-            ),
-          ),
-          SizedBox(width: 6),
-          Text(
-            'Salvando...',
-            style: TextStyle(
-              color: CoresApp.textoSecundario,
-              fontSize: 11,
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (salvo) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.check_circle_outline,
-            size: 15,
-            color: CoresApp.sucesso,
-          ),
-          SizedBox(width: 5),
-          Text(
-            'Salvo',
-            style: TextStyle(
-              color: CoresApp.sucesso,
-              fontSize: 11,
-            ),
-          ),
-        ],
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  Widget _buildTituloSecao(
-    String titulo,
-    IconData icone,
-  ) {
-    return Row(
-      children: [
-        Icon(
-          icone,
-          size: 15,
-          color: CoresApp.primaria,
-        ),
-        const SizedBox(width: 7),
-        Text(
-          titulo,
-          style: TextStyle(
-            color: CoresApp.textoSecundario,
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.1,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRodapeModal(
-    OrientacaoModel item,
-    double modalWidth,
-    double modalHeight,
-    BuildContext dialogContext,
-  ) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        20,
-        11,
-        20,
-        11,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: CoresApp.borda,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.info_outline_rounded,
-            size: 14,
-            color: CoresApp.textoSecundario,
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              'As alterações são salvas automaticamente.',
-              style: TextStyle(
-                color: CoresApp.textoSecundario,
-                fontSize: 10,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              item.largura = modalWidth;
-              item.alturaTexto = modalHeight;
-
-              _salvarBloco(item);
-
-              Navigator.of(dialogContext).pop();
-            },
-            child: Text(
-              'Salvar e Fechar',
-              style: TextStyle(
-                color: CoresApp.primaria,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ============================================================
-  // BOTÃO COLAR PRINT
-  // ============================================================
-
-  // ============================================================
-  // DISPOSE
-  // ============================================================
 
   @override
   void dispose() {
-    _pesquisaController.dispose();
-
-    for (final timer in _timersSalvamento.values) {
-      timer.cancel();
-    }
-
-    _timersSalvamento.clear();
-
-    for (final item in _orientacoes) {
-      item.dispose();
-    }
-
+    search.dispose();
     super.dispose();
   }
 
-  // ============================================================
-  // BUILD
-  // ============================================================
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final result = await repository.load();
+      if (!mounted) return;
+      setState(() {
+        documents
+          ..clear()
+          ..addAll(result);
+        selected ??= filtered.firstOrNull?.id;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => error =
+            'Não foi possível carregar as orientações. Tente novamente.');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  void notice(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  List<OrientationDocument> get filtered {
+    final result = documents
+        .where((d) =>
+            d.matches(search.text) &&
+            (category == 'Todas' || category == d.category) &&
+            (type == 'Todos' ||
+                type == 'Texto' && d.text.trim().isNotEmpty ||
+                type == 'Imagem' && d.images.isNotEmpty ||
+                type == 'PDF' && d.pdfs.isNotEmpty))
+        .toList();
+    result.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      if (order == 'A–Z') {
+        return orientationSearchKey(a.title)
+            .compareTo(orientationSearchKey(b.title));
+      }
+      if (order == 'Mais anexos') {
+        final diff = (b.images.length + b.pdfs.length)
+            .compareTo(a.images.length + a.pdfs.length);
+        if (diff != 0) return diff;
+      }
+      final diff = (b.updatedAt ?? DateTime(1970))
+          .compareTo(a.updatedAt ?? DateTime(1970));
+      return diff == 0 ? a.title.compareTo(b.title) : diff;
+    });
+    return result;
+  }
+
+  Future<void> edit([OrientationDocument? original]) async {
+    if (busy) return;
+    final draft = original?.copy() ??
+        OrientationDocument(
+            id: DateTime.now().microsecondsSinceEpoch.toString(), title: '');
+    final saved = await showDialog<OrientationDocument>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => _OrientationEditor(
+            document: draft, repository: repository, isNew: original == null));
+    if (!mounted || saved == null) return;
+    setState(() {
+      final index = documents.indexWhere((d) => d.id == saved.id);
+      if (index == -1) {
+        documents.add(saved);
+      } else {
+        documents[index] = saved;
+      }
+      selected = saved.id;
+      search.clear();
+      type = 'Todos';
+      category = 'Todas';
+    });
+  }
+
+  Future<void> pin(OrientationDocument item) async {
+    setState(() => busy = true);
+    final copy = item.copy()..pinned = !item.pinned;
+    try {
+      await repository.save(copy);
+      if (mounted) {
+        setState(() =>
+            documents[documents.indexWhere((d) => d.id == item.id)] = copy);
+      }
+    } catch (_) {
+      notice('Não foi possível alterar a fixação. Tente novamente.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> remove(OrientationDocument item) async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Excluir orientação'),
+                content: Text(
+                    'Excluir "${item.title}"? Você poderá desfazer por alguns segundos.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancelar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Excluir'))
+                ]));
+    if (confirmed != true || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await repository.delete(item.id);
+      if (!mounted) return;
+      setState(() {
+        documents.removeWhere((d) => d.id == item.id);
+        selected = filtered.firstOrNull?.id;
+      });
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      final snackbar = messenger.showSnackBar(SnackBar(
+          duration: const Duration(seconds: 8),
+          content: const Text('Orientação excluída.'),
+          action: SnackBarAction(
+              label: 'Desfazer',
+              onPressed: () async {
+                try {
+                  await repository.save(item);
+                  if (mounted) {
+                    setState(() {
+                      documents.add(item);
+                      selected = item.id;
+                    });
+                  }
+                } catch (_) {
+                  notice(
+                      'Não foi possível restaurar a orientação. Tente novamente.');
+                }
+              })));
+      // Preserve attachments for undo. Files are never deleted ahead of their document.
+      unawaited(snackbar.closed.then((reason) async {
+        if (reason == SnackBarClosedReason.action) return;
+        for (final pdf in item.pdfs) {
+          try {
+            await repository.removePdf(pdf);
+          } catch (e) {
+            debugPrint('Falha ao limpar anexo excluído: $e');
+          }
+        }
+      }));
+    } catch (_) {
+      notice('Não foi possível excluir a orientação.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget surface(Widget child,
+          {EdgeInsets padding = const EdgeInsets.all(16)}) =>
+      Container(
+          padding: padding,
+          decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant)),
+          child: child);
+
+  Widget highlighted(String text, {TextStyle? style}) {
+    final query = orientationSearchKey(search.text.trim());
+    final key = orientationSearchKey(text);
+    if (query.isEmpty || !key.contains(query) || key.length != text.length) {
+      return Text(text, style: style);
+    }
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (var index = key.indexOf(query);
+        index >= 0;
+        index = key.indexOf(query, start)) {
+      spans.add(TextSpan(text: text.substring(start, index)));
+      spans.add(TextSpan(
+          text: text.substring(index, index + query.length),
+          style: TextStyle(
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              color: Theme.of(context).colorScheme.onPrimaryContainer,
+              fontWeight: FontWeight.bold)));
+      start = index + query.length;
+    }
+    spans.add(TextSpan(text: text.substring(start)));
+    return Text.rich(TextSpan(
+        style: style ?? DefaultTextStyle.of(context).style, children: spans));
+  }
+
+  Widget header() {
+    final images = documents.fold<int>(0, (n, d) => n + d.images.length);
+    final pdfs = documents.fold<int>(0, (n, d) => n + d.pdfs.length);
+    return surface(Wrap(
+        spacing: 18,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(Icons.menu_book_outlined,
+              color: Theme.of(context).colorScheme.primary, size: 30),
+          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Orientações',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            Text('Procedimentos, imagens e documentos em um só lugar.')
+          ]),
+          Text(
+              '${documents.length} orientações  •  $images imagens  •  $pdfs PDFs'),
+          FilledButton.icon(
+              onPressed: busy ? null : () => edit(),
+              icon: const Icon(Icons.add),
+              label: const Text('Nova orientação')),
+        ]));
+  }
+
+  Widget sidebar({required bool compact}) {
+    final items = filtered;
+    final categories = documents.map((d) => d.category).toSet().toList()
+      ..sort();
+    final controls =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+          controller: search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+              hintText: 'Buscar títulos, texto ou PDFs...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Limpar busca',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(search.clear)))),
+      const SizedBox(height: 8),
+      Wrap(
+          spacing: 5,
+          children: ['Todos', 'Texto', 'Imagem', 'PDF']
+              .map((value) => ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(value),
+                  selected: value == type,
+                  onSelected: (_) => setState(() => type = value)))
+              .toList()),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+          key: ValueKey('category-$category'),
+          initialValue: category,
+          isExpanded: true,
+          decoration:
+              const InputDecoration(labelText: 'Categoria', isDense: true),
+          items: ['Todas', ...categories.where((c) => c != 'Todas')]
+              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+              .toList(),
+          onChanged: (value) => setState(() => category = value ?? 'Todas')),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+          initialValue: order,
+          isExpanded: true,
+          decoration:
+              const InputDecoration(labelText: 'Ordenação', isDense: true),
+          items: ['Mais recentes', 'A–Z', 'Mais anexos']
+              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+              .toList(),
+          onChanged: (value) =>
+              setState(() => order = value ?? 'Mais recentes')),
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text('${items.length} resultados')),
+    ]);
+    final list = ListView.separated(
+        key: const ValueKey('orientation-list'),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 6),
+        itemBuilder: (context, index) {
+          final d = items[index];
+          final selectedItem = d.id == selected;
+          return Material(
+              color: selectedItem
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                  key: ValueKey('orientation-${d.id}'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => selected = d.id),
+                  child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              if (d.pinned)
+                                const Padding(
+                                    padding: EdgeInsets.only(right: 6),
+                                    child: Icon(Icons.star, size: 16)),
+                              Expanded(
+                                  child: highlighted(d.title,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold)))
+                            ]),
+                            const SizedBox(height: 5),
+                            Text('${d.category} • ${_date(d.updatedAt)}',
+                                style: Theme.of(context).textTheme.bodySmall),
+                            const SizedBox(height: 6),
+                            Wrap(spacing: 5, children: [
+                              if (d.text.trim().isNotEmpty) const _Tag('Texto'),
+                              if (d.images.isNotEmpty)
+                                _Tag('${d.images.length} img'),
+                              if (d.pdfs.isNotEmpty)
+                                _Tag('${d.pdfs.length} PDF')
+                            ]),
+                            if (search.text.trim().isNotEmpty &&
+                                !orientationSearchKey(d.title).contains(
+                                    orientationSearchKey(search.text.trim())))
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: highlighted(_matchSnippet(d))),
+                          ]))));
+        });
+    return surface(
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      controls,
+      Expanded(
+          child: items.isEmpty
+              ? const Center(child: Text('Nenhuma orientação encontrada.'))
+              : list)
+    ]));
+  }
+
+  String _matchSnippet(OrientationDocument d) {
+    final source = [d.text, ...d.pdfs.map((p) => p.name)].firstWhere(
+        (text) => orientationSearchKey(text)
+            .contains(orientationSearchKey(search.text.trim())),
+        orElse: () => '');
+    final index = orientationSearchKey(source)
+        .indexOf(orientationSearchKey(search.text.trim()));
+    final start = index > 25 ? index - 25 : 0;
+    final end = (start + 100).clamp(0, source.length);
+    return '${start > 0 ? '…' : ''}${source.substring(start, end)}${end < source.length ? '…' : ''}';
+  }
+
+  Widget detail() {
+    final item = documents.where((d) => d.id == selected).firstOrNull;
+    if (item == null) {
+      return surface(const Center(child: Text('Selecione uma orientação')));
+    }
+    return surface(_OrientationDetail(
+        key: ValueKey('${item.id}-${item.updatedAt}-${item.pinned}'),
+        document: item,
+        repository: repository,
+        highlight: highlighted,
+        busy: busy,
+        onEdit: () => edit(item),
+        onDelete: () => remove(item),
+        onPin: () => pin(item),
+        onCopy: () async {
+          try {
+            await Clipboard.setData(ClipboardData(text: item.text));
+            notice('Texto copiado.');
+          } catch (_) {
+            notice(
+                'Não foi possível copiar o texto. Permita o acesso à área de transferência.');
+          }
+        }));
+  }
 
   @override
   Widget build(BuildContext context) {
     AppAppearance.watch(context);
-    if (_isLoading) {
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Center(
-          child: CircularProgressIndicator(
-            color: CoresApp.primaria,
-          ),
-        ),
-      );
-    }
-
-    final orientacoesFiltradas = _orientacoes.where((item) {
-      return item.titulo.toLowerCase().contains(
-            _filtroPesquisa.toLowerCase(),
-          );
-    }).toList();
-
-    final totalImagens = _orientacoes.fold<int>(
-      0,
-      (total, item) => total + item.imagens.length,
-    );
-
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(68),
-        child: Cabecalho(
-          selectedIndex: widget.selectedIndex,
-          onSelectTab: widget.onSelectTab,
-          searchQuery: '',
-          onSearchChanged: (_) {},
-          userName: '',
-        ),
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildCabecalhoPagina(
-            totalImagens,
-          ),
-          if (_erroCarregamento != null) _buildErro(),
-          Expanded(
-            child: SingleChildScrollView(
-                child: Column(children: [
-              orientacoesFiltradas.isEmpty && _erroCarregamento == null
-                  ? _buildEstadoVazio()
-                  : LayoutBuilder(
-                      builder: (
-                        context,
-                        constraints,
-                      ) {
-                        AppAppearance.watch(context);
-
-                        final largura = constraints.maxWidth;
-
-                        final int colunas = largura >= 1200
-                            ? 3
-                            : largura >= 800
-                                ? 2
-                                : 1;
-
-                        final double espacamento = largura >= 1200 ? 14 : 12;
-
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(
-                            20,
-                            18,
-                            20,
-                            25,
-                          ),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: colunas,
-                            crossAxisSpacing: espacamento,
-                            mainAxisSpacing: espacamento,
-                            mainAxisExtent: 64,
-                          ),
-                          itemCount: orientacoesFiltradas.length,
-                          itemBuilder: (
-                            context,
-                            index,
-                          ) {
-                            return _buildCardOrientacao(
-                              orientacoesFiltradas[index],
-                            );
-                          },
-                        );
-                      },
-                    ),
-              const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: AppSuggestionsBanner(items: [
-                    (
-                      Icons.label_outline,
-                      'Organize por assunto',
-                      'Use titulos claros para localizar procedimentos.'
-                    ),
-                    (
-                      Icons.menu_book_outlined,
-                      'Centralize o conhecimento',
-                      'Reuna textos e imagens na orientacao correta.'
-                    ),
-                    (
-                      Icons.update,
-                      'Mantenha atualizado',
-                      'Revise as orientacoes quando o processo mudar.'
-                    ),
-                  ])),
-            ])),
-          ),
-        ],
-      ),
-    );
-  }
-  // ============================================================
-  // CABEÇALHO UNIFICADO
-  // ============================================================
-
-  Widget _buildCabecalhoPagina(
-    int totalImagens,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        12,
-      ),
-      child: LayoutBuilder(
-        builder: (
-          context,
-          constraints,
-        ) {
-          AppAppearance.watch(context);
-
-          final largura = constraints.maxWidth;
-
-          final bool compacto = largura < 1050;
-          final bool muitoCompacto = largura < 760;
-
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: EdgeInsets.all(
-              muitoCompacto ? 14 : 23,
-            ),
-            decoration:
-                AppVisuals.panel(prominent: true, radius: 18, waves: true),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!compacto)
-                  _buildCabecalhoAmplo(
-                    totalImagens,
-                    largura,
-                  )
-                else
-                  _buildCabecalhoCompacto(
-                    totalImagens,
-                    muitoCompacto,
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildCabecalhoAmplo(
-    int totalImagens,
-    double largura,
-  ) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        _buildIconeTitulo(),
-        const SizedBox(width: 14),
-        Expanded(
-          flex: 3,
-          child: _buildTituloPagina(),
-        ),
-        const SizedBox(width: 20),
-        _buildEstatistica(
-          Icons.auto_awesome_mosaic_outlined,
-          '${_orientacoes.length}',
-          'orientações',
-        ),
-        const SizedBox(width: 8),
-        _buildEstatistica(
-          Icons.collections_outlined,
-          '$totalImagens',
-          'imagens',
-        ),
-        const SizedBox(width: 14),
-        SizedBox(
-          width: largura > 1350 ? 300 : 245,
-          child: _buildPesquisa(),
-        ),
-        const SizedBox(width: 10),
-        _buildBotaoNovaOrientacao(),
-      ],
-    );
-  }
-
-  Widget _buildCabecalhoCompacto(
-    int totalImagens,
-    bool muitoCompacto,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            _buildIconeTitulo(),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildTituloPagina(),
-            ),
-            if (!muitoCompacto) ...[
-              _buildEstatistica(
-                Icons.auto_awesome_mosaic_outlined,
-                '${_orientacoes.length}',
-                'orientações',
-              ),
-              const SizedBox(width: 8),
-              _buildEstatistica(
-                Icons.collections_outlined,
-                '$totalImagens',
-                'imagens',
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (muitoCompacto)
-          Row(
-            children: [
-              Expanded(
-                child: _buildEstatistica(
-                  Icons.auto_awesome_mosaic_outlined,
-                  '${_orientacoes.length}',
-                  'orientações',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildEstatistica(
-                  Icons.collections_outlined,
-                  '$totalImagens',
-                  'imagens',
-                ),
-              ),
-            ],
-          ),
-        if (muitoCompacto) const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _buildPesquisa(),
-            ),
-            const SizedBox(width: 10),
-            _buildBotaoNovaOrientacao(
-              compacto: true,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildIconeTitulo() {
-    return Container(
-      width: 76,
-      height: 76,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CoresApp.primaria.withValues(alpha: 0.20),
-            CoresApp.primaria.withValues(alpha: 0.07),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: CoresApp.primaria.withValues(alpha: 0.32),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: CoresApp.primaria.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Icon(
-        Icons.lightbulb_outline_rounded,
-        color: CoresApp.primaria,
-        size: 42,
-      ),
-    );
-  }
-
-  Widget _buildTituloPagina() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Orientações',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: CoresApp.textoPrincipal,
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
-            height: 1.1,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Consulte e mantenha seus procedimentos organizados.',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: CoresApp.textoSecundario.withValues(alpha: 0.9),
-            fontSize: 14,
-            height: 1.2,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEstatistica(
-    IconData icon,
-    String valor,
-    String legenda,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 11,
-        vertical: 12,
-      ),
-      decoration: BoxDecoration(
-        color: CoresApp.fundo.withValues(alpha: 0.58),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: CoresApp.borda.withValues(alpha: 0.9),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: CoresApp.primaria.withValues(alpha: 0.11),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              icon,
-              size: 22,
-              color: CoresApp.primaria,
-            ),
-          ),
-          const SizedBox(width: 7),
-          Text(
-            valor,
-            style: TextStyle(
-              color: CoresApp.textoPrincipal,
-              fontWeight: FontWeight.w800,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            legenda,
-            style: TextStyle(
-              color: CoresApp.textoSecundario,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBotaoNovaOrientacao({
-    bool compacto = false,
-  }) {
-    if (compacto) {
-      return Tooltip(
-        message: 'Nova orientação',
-        child: SizedBox(
-          height: 44,
-          width: 46,
-          child: ElevatedButton(
-            onPressed: _adicionarBloco,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: CoresApp.primaria,
-              foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
-              elevation: 3,
-              shadowColor: CoresApp.primaria.withValues(alpha: 0.25),
-              padding: EdgeInsets.zero,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(11),
-              ),
-            ),
-            child: const Icon(
-              Icons.add_rounded,
-              size: 21,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: 42,
-      child: ElevatedButton.icon(
-        onPressed: _adicionarBloco,
-        icon: const Icon(
-          Icons.add_rounded,
-          size: 18,
-        ),
-        label: const Text(
-          'Nova orientação',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
-          ),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: CoresApp.primaria,
-          foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
-          elevation: 3,
-          shadowColor: CoresApp.primaria.withValues(alpha: 0.25),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPesquisa() {
-    return TextField(
-      controller: _pesquisaController,
-      onChanged: (value) {
-        setState(() {
-          _filtroPesquisa = value;
-        });
-      },
-      style: TextStyle(
-        color: CoresApp.textoPrincipal,
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-      ),
-      decoration: InputDecoration(
-        hintText: 'Pesquisar orientação...',
-        hintStyle: TextStyle(
-          color: CoresApp.textoSecundario,
-          fontSize: 13,
-        ),
-        prefixIcon: Container(
-          width: 42,
-          alignment: Alignment.center,
-          child: Icon(
-            Icons.search_rounded,
-            color: CoresApp.textoSecundario,
-            size: 18,
-          ),
-        ),
-        suffixIcon: _pesquisaController.text.isNotEmpty
-            ? IconButton(
-                tooltip: 'Limpar pesquisa',
-                icon: Icon(
-                  Icons.close_rounded,
-                  color: CoresApp.textoSecundario,
-                  size: 15,
-                ),
-                onPressed: () {
-                  setState(() {
-                    _pesquisaController.clear();
-                    _filtroPesquisa = '';
-                  });
-                },
-              )
+        backgroundColor: Colors.transparent,
+        appBar: widget.showHeader
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(68),
+                child: Cabecalho(
+                    selectedIndex: widget.selectedIndex,
+                    onSelectTab: widget.onSelectTab,
+                    searchQuery: '',
+                    onSearchChanged: (_) {},
+                    userName: ''))
             : null,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 12,
-          horizontal: 8,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(
-            color: CoresApp.borda,
-          ),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(
-            color: CoresApp.borda,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(
-            color: CoresApp.primaria,
-            width: 1.3,
-          ),
-        ),
-        filled: true,
-        fillColor: CoresApp.fundo.withValues(alpha: 0.60),
-      ),
-    );
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : Padding(
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  if (error != null) {
+                    return Center(
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                          Text(error!),
+                          TextButton(
+                              onPressed: load,
+                              child: const Text('Tentar novamente'))
+                        ]));
+                  }
+                  if (constraints.maxWidth <= 900) {
+                    return SingleChildScrollView(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                          header(),
+                          const SizedBox(height: 12),
+                          SizedBox(height: 480, child: sidebar(compact: true)),
+                          const SizedBox(height: 12),
+                          SizedBox(height: 700, child: detail()),
+                          const SizedBox(height: 12),
+                          const Text(
+                              'Revise as orientações quando o processo mudar.')
+                        ]));
+                  }
+                  return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        header(),
+                        const SizedBox(height: 12),
+                        Expanded(
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                              SizedBox(
+                                  width: 340, child: sidebar(compact: false)),
+                              const SizedBox(width: 14),
+                              Expanded(child: detail())
+                            ])),
+                        const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: Text(
+                                'Revise as orientações quando o processo mudar.'))
+                      ]);
+                })));
   }
-
-  // ============================================================
-  // ERRO
-  // ============================================================
-
-  Widget _buildErro() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        10,
-      ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 9,
-        ),
-        decoration: BoxDecoration(
-          color: CoresApp.erro.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: CoresApp.erro.withValues(alpha: 0.35),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: CoresApp.erro.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                Icons.error_outline_rounded,
-                color: CoresApp.erro,
-                size: 18,
-              ),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                'Não foi possível carregar as orientações do Firebase.',
-                style: TextStyle(
-                  color: CoresApp.textoPrincipal,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: _carregarDados,
-              icon: const Icon(
-                Icons.refresh_rounded,
-                size: 15,
-              ),
-              label: const Text(
-                'Tentar novamente',
-              ),
-              style: TextButton.styleFrom(
-                foregroundColor: CoresApp.primaria,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ============================================================
-  // ESTADO VAZIO
-  // ============================================================
-
-  Widget _buildEstadoVazio() {
-    final bool pesquisando = _filtroPesquisa.trim().isNotEmpty;
-
-    return Center(
-      child: Container(
-        width: 430,
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: CoresApp.superficie.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: CoresApp.borda,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.18),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: CoresApp.primaria.withValues(alpha: 0.10),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: CoresApp.primaria.withValues(alpha: 0.16),
-                ),
-              ),
-              child: Icon(
-                pesquisando
-                    ? Icons.search_off_rounded
-                    : Icons.lightbulb_outline_rounded,
-                color: CoresApp.primaria,
-                size: 31,
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              pesquisando
-                  ? 'Nenhuma orientação encontrada'
-                  : 'Nenhuma orientação cadastrada',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: CoresApp.textoPrincipal,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              pesquisando
-                  ? 'Tente pesquisar usando outro termo.'
-                  : 'Crie sua primeira orientação para manter seus procedimentos organizados.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: CoresApp.textoSecundario,
-                fontSize: 13,
-                height: 1.55,
-              ),
-            ),
-            if (!pesquisando) ...[
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: _adicionarBloco,
-                icon: const Icon(
-                  Icons.add_rounded,
-                  size: 17,
-                ),
-                label: const Text(
-                  'Criar orientação',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: CoresApp.primaria,
-                  foregroundColor: AppPalette.foregroundOn(CoresApp.primaria),
-                  elevation: 2,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 17,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ============================================================
-  // CARD
-  // ============================================================
-
-  Widget _buildCardOrientacao(OrientacaoModel item) => CompactResourceCard(
-      title: item.titulo,
-      subtitle: 'ID ${item.id} - Procedimentos e orientacoes',
-      icon: Icons.menu_book_outlined,
-      badge: item.imagens.isEmpty ? 'Texto' : '${item.imagens.length}',
-      badgeLabel: item.imagens.isEmpty ? 'GUIA' : 'IMAGENS',
-      onOpen: () => _abrirModalOrientacao(item),
-      onEdit: () => _abrirModalOrientacao(item),
-      onDelete: () => _removerBloco(item));
 }
 
-// ============================================================================
-// CARD — PAINEL COMPACTO PROFISSIONAL
-// ============================================================================
+String _date(DateTime? value) => value == null
+    ? 'Sem data anterior'
+    : '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+Uint8List _image(String value) => base64Decode(
+    value.contains(',') ? value.substring(value.indexOf(',') + 1) : value);
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: Theme.of(context).textTheme.bodySmall));
+}
+
+class _OrientationDetail extends StatelessWidget {
+  const _OrientationDetail(
+      {super.key,
+      required this.document,
+      required this.repository,
+      required this.highlight,
+      required this.onEdit,
+      required this.onDelete,
+      required this.onPin,
+      required this.onCopy,
+      required this.busy});
+  final OrientationDocument document;
+  final OrientationRepository repository;
+  final Widget Function(String, {TextStyle? style}) highlight;
+  final VoidCallback onEdit, onDelete, onPin, onCopy;
+  final bool busy;
+  @override
+  Widget build(BuildContext context) {
+    final d = document;
+    return DefaultTabController(
+        length: 3,
+        initialIndex: d.text.trim().isEmpty
+            ? (d.images.isEmpty && d.pdfs.isNotEmpty
+                ? 2
+                : d.images.isNotEmpty
+                    ? 1
+                    : 0)
+            : 0,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          highlight(d.title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text('${d.category} • Atualização: ${_date(d.updatedAt)}'),
+          Wrap(spacing: 6, children: [
+            TextButton.icon(
+                onPressed: d.text.isEmpty ? null : onCopy,
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text('Copiar texto')),
+            TextButton.icon(
+                onPressed: busy ? null : onPin,
+                icon: Icon(d.pinned ? Icons.star : Icons.star_border, size: 18),
+                label: Text(d.pinned ? 'Desafixar' : 'Fixar')),
+            TextButton.icon(
+                onPressed: busy ? null : onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Editar')),
+            TextButton.icon(
+                onPressed: busy ? null : onDelete,
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Excluir'))
+          ]),
+          TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
+            const Tab(text: 'Texto'),
+            Tab(text: 'Imagens (${d.images.length})'),
+            Tab(text: 'PDFs (${d.pdfs.length})')
+          ]),
+          Expanded(
+              child: TabBarView(children: [
+            SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: SelectionArea(
+                    child: d.text.trim().isEmpty
+                        ? const Text('Esta orientação não possui texto.')
+                        : highlight(d.text))),
+            ListView.separated(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                itemCount: d.images.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 16),
+                itemBuilder: (context, index) {
+                  try {
+                    return InteractiveViewer(
+                        child: Image.memory(_image(d.images[index]),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Text(
+                                'Não foi possível exibir esta imagem.')));
+                  } catch (_) {
+                    return const Text('Não foi possível exibir esta imagem.');
+                  }
+                }),
+            _PdfPanel(
+                pdfs: d.pdfs, repository: repository, highlight: highlight),
+          ])),
+        ]));
+  }
+}
+
+class _PdfPanel extends StatefulWidget {
+  const _PdfPanel(
+      {required this.pdfs, required this.repository, required this.highlight});
+  final List<OrientationPdf> pdfs;
+  final OrientationRepository repository;
+  final Widget Function(String, {TextStyle? style}) highlight;
+  @override
+  State<_PdfPanel> createState() => _PdfPanelState();
+}
+
+class _PdfPanelState extends State<_PdfPanel> {
+  int index = 0;
+  Future<Uint8List>? content;
+  @override
+  void initState() {
+    super.initState();
+    read();
+  }
+
+  void read() {
+    if (widget.pdfs.isNotEmpty) {
+      content = widget.repository.readPdf(widget.pdfs[index]);
+    }
+  }
+
+  Future<void> open({bool download = false}) async {
+    final pdf = widget.pdfs[index];
+    final pendingContent = content!;
+    try {
+      final bytes = await pendingContent;
+      await openOrientationPdf(bytes, pdf.name, download: download);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foi possível abrir o PDF. Tente novamente.')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.pdfs.isEmpty) {
+      return const Center(child: Text('Nenhum PDF anexado.'));
+    }
+    final pdf = widget.pdfs[index];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.pdfs.length > 1)
+        Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: DropdownButtonFormField<int>(
+                initialValue: index,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Arquivo PDF'),
+                items: List.generate(
+                    widget.pdfs.length,
+                    (i) => DropdownMenuItem(
+                        value: i,
+                        child: widget.highlight(widget.pdfs[i].name))),
+                onChanged: (value) => setState(() {
+                      index = value ?? 0;
+                      read();
+                    }))),
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                widget.highlight(pdf.name),
+                Text(
+                    '${(pdf.size / 1024).toStringAsFixed(0)} KB${pdf.pages == null ? '' : ' • ${pdf.pages} páginas'}'),
+                TextButton.icon(
+                    onPressed: () => open(download: true),
+                    icon: const Icon(Icons.download, size: 18),
+                    label: const Text('Baixar')),
+                TextButton.icon(
+                    onPressed: () => open(),
+                    icon: const Icon(Icons.open_in_new, size: 18),
+                    label: const Text('Abrir em nova aba'))
+              ])),
+      Expanded(
+          child: FutureBuilder<Uint8List>(
+              future: content,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Não foi possível carregar o PDF.'),
+                    TextButton(
+                        onPressed: () => setState(read),
+                        child: const Text('Tentar novamente'))
+                  ]));
+                }
+                if (snapshot.connectionState != ConnectionState.done ||
+                    !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return OrientationPdfView(
+                    key: ValueKey(pdf.reference), bytes: snapshot.data!);
+              })),
+    ]);
+  }
+}
+
+class _OrientationEditor extends StatefulWidget {
+  const _OrientationEditor(
+      {required this.document, required this.repository, required this.isNew});
+  final OrientationDocument document;
+  final OrientationRepository repository;
+  final bool isNew;
+  @override
+  State<_OrientationEditor> createState() => _OrientationEditorState();
+}
+
+class _OrientationEditorState extends State<_OrientationEditor> {
+  late final title = TextEditingController(text: widget.document.title);
+  late final text = TextEditingController(text: widget.document.text);
+  late final category = TextEditingController(text: widget.document.category);
+  final List<OrientationPdf> uploaded = [], removed = [];
+  int pending = 0;
+  bool saving = false;
+  String? error;
+  bool committed = false;
+  OrientationDocument get draft => widget.document;
+  @override
+  void dispose() {
+    title.dispose();
+    text.dispose();
+    category.dispose();
+    if (!committed) {
+      for (final pdf in uploaded) {
+        unawaited(widget.repository.removePdf(pdf).catchError((_) {}));
+      }
+    }
+    super.dispose();
+  }
+
+  Future<void> addFile(String name, String mime, Uint8List bytes) async {
+    if (!mounted || saving) return;
+    setState(() {
+      pending++;
+    });
+    try {
+      if (name.toLowerCase().endsWith('.pdf')) {
+        validateOrientationPdf(name, bytes, mimeType: mime);
+        final pdf = await widget.repository.uploadPdf(draft.id, name, bytes);
+        if (!mounted) {
+          await widget.repository.removePdf(pdf);
+          return;
+        }
+        setState(() {
+          uploaded.add(pdf);
+          draft.pdfs.add(pdf);
+        });
+      } else {
+        final ext = name.split('.').last.toLowerCase();
+        if (!['png', 'jpg', 'jpeg', 'webp'].contains(ext) ||
+            mime.isNotEmpty && !mime.startsWith('image/')) {
+          throw const FormatException(
+              'Escolha imagens PNG, JPEG, WebP ou arquivos PDF.');
+        }
+        if (bytes.length > 700 * 1024) {
+          throw FormatException(
+              '"$name" é muito grande para as imagens deste cadastro. Reduza para até 700 KB.');
+        }
+        setState(() => draft.images.add(
+            'data:image/${ext == 'jpg' ? 'jpeg' : ext};base64,${base64Encode(bytes)}'));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = e is FormatException
+            ? e.message
+            : 'Não foi possível anexar "$name". Confira sua conexão e o acesso aos arquivos.');
+      }
+    } finally {
+      if (mounted) setState(() => pending--);
+    }
+  }
+
+  Future<void> pick() async {
+    setState(() => error = null);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+          allowMultiple: true,
+          withData: true,
+          type: FileType.custom,
+          allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'pdf']);
+      if (result == null || !mounted) return;
+      for (final file in result.files) {
+        if (file.bytes == null) {
+          setState(() => error = 'Não foi possível ler "${file.name}".');
+          continue;
+        }
+        await addFile(
+            file.name,
+            file.extension?.toLowerCase() == 'pdf' ? 'application/pdf' : '',
+            file.bytes!);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            error = 'Não foi possível escolher os arquivos. Tente novamente.');
+      }
+    }
+  }
+
+  Future<void> save() async {
+    if (pending != 0 || saving) return;
+    if (title.text.trim().isEmpty) {
+      setState(() => error = 'Informe o título da orientação.');
+      return;
+    }
+    draft
+      ..title = title.text.trim()
+      ..text = text.text
+      ..category = category.text.trim().isEmpty ? 'Geral' : category.text.trim()
+      ..updatedAt = DateTime.now();
+    // Images retain their legacy format. Fail clearly before Firestore's 1 MiB limit.
+    if (utf8.encode(jsonEncode(draft.toJson())).length > 950 * 1024) {
+      setState(() => error =
+          'Texto e imagens ultrapassam o limite deste cadastro. Reduza as imagens ou use um PDF.');
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.repository.save(draft);
+      committed = true;
+      for (final pdf in removed) {
+        unawaited(widget.repository.removePdf(pdf).catchError((_) {}));
+      }
+      if (mounted) {
+        setState(() => saving = false);
+        Navigator.pop(context, draft);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error =
+              'Não foi possível salvar. Seus ajustes continuam aqui; tente novamente.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+      canPop: !saving && pending == 0,
+      child: Dialog(
+          insetPadding: const EdgeInsets.all(20),
+          child: SizedBox(
+              width: 980,
+              height: 760,
+              child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: SingleChildScrollView(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text(
+                                  widget.isNew
+                                      ? 'Nova orientação'
+                                      : 'Editar orientação',
+                                  style:
+                                      Theme.of(context).textTheme.titleLarge)),
+                          IconButton(
+                              tooltip: 'Fechar',
+                              onPressed: saving || pending > 0
+                                  ? null
+                                  : () => Navigator.pop(context),
+                              icon: const Icon(Icons.close))
+                        ]),
+                        const SizedBox(height: 12),
+                        TextField(
+                            controller: title,
+                            enabled: !saving,
+                            decoration:
+                                const InputDecoration(labelText: 'Título')),
+                        const SizedBox(height: 10),
+                        TextField(
+                            controller: category,
+                            enabled: !saving,
+                            decoration:
+                                const InputDecoration(labelText: 'Categoria')),
+                        const SizedBox(height: 10),
+                        OrientationDropZone(
+                            maxFileBytes: orientationPdfMaxBytes,
+                            onFile: addFile,
+                            onError: (message) {
+                              if (mounted) setState(() => error = message);
+                            }),
+                        Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                                onPressed: saving || pending > 0 ? null : pick,
+                                icon: const Icon(Icons.attach_file),
+                                label: Text(pending > 0
+                                    ? 'Anexando arquivos...'
+                                    : 'Escolher arquivos'))),
+                        if (draft.pdfs.isNotEmpty)
+                          ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 110),
+                              child: ListView(
+                                  shrinkWrap: true,
+                                  children: draft.pdfs
+                                      .map((pdf) => ListTile(
+                                          dense: true,
+                                          leading: const Icon(
+                                              Icons.picture_as_pdf_outlined),
+                                          title: Text(pdf.name),
+                                          subtitle: Text(
+                                              '${(pdf.size / 1024).round()} KB'),
+                                          trailing: IconButton(
+                                              tooltip: 'Remover ${pdf.name}',
+                                              onPressed: saving || pending > 0
+                                                  ? null
+                                                  : () => setState(() {
+                                                        draft.pdfs.remove(pdf);
+                                                        removed.add(pdf);
+                                                      }),
+                                              icon: const Icon(Icons.close))))
+                                      .toList())),
+                        SizedBox(
+                            height: 320,
+                            child: OrientationContent(
+                                controller: text,
+                                images: draft.images,
+                                onPasteImage: (bytes) =>
+                                    addFile('imagem.png', 'image/png', bytes),
+                                onRemoveImage: (index) {
+                                  if (!saving) {
+                                    setState(
+                                        () => draft.images.removeAt(index));
+                                  }
+                                },
+                                onOpenImage: (image) => showDialog<void>(
+                                    context: context,
+                                    builder: (context) => Dialog(
+                                            child: Stack(children: [
+                                          InteractiveViewer(
+                                              child:
+                                                  Image.memory(_image(image))),
+                                          Positioned(
+                                              top: 0,
+                                              right: 0,
+                                              child: IconButton(
+                                                  tooltip: 'Fechar imagem',
+                                                  icon: const Icon(Icons.close),
+                                                  onPressed: () =>
+                                                      Navigator.pop(context)))
+                                        ]))))),
+                        if (error != null)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(error!,
+                                  style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error))),
+                        const SizedBox(height: 10),
+                        Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                  onPressed: saving || pending > 0
+                                      ? null
+                                      : () => Navigator.pop(context),
+                                  child: const Text('Cancelar')),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                  onPressed:
+                                      saving || pending > 0 ? null : save,
+                                  child:
+                                      Text(saving ? 'Salvando...' : 'Salvar'))
+                            ]),
+                      ]))))));
+}

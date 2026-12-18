@@ -71,6 +71,9 @@ class OrientationDropZone extends StatelessWidget {
               final div = element as web.HTMLDivElement;
               div.textContent = 'Arraste imagens e PDFs aqui';
               div.style
+                ..width = '100%'
+                ..height = '100%'
+                ..boxSizing = 'border-box'
                 ..display = 'flex'
                 ..alignItems = 'center'
                 ..justifyContent = 'center'

@@ -36,7 +36,7 @@ function Test-IntegrationPackage {
         $reader = New-Object IO.StreamReader($metadata[0].Open())
         try { $inside = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         if ($inside.schemaVersion -ne 1 -or $inside.version -isnot [string] -or
-            $inside.version -cne $Release.version -or $inside.status -cne $Release.status) {
+            $inside.version -cne $Release.version -or $inside.status -cne $Release.status -or $inside.generation -ne $Release.generation) {
             throw "Identidade divergente dentro do pacote: $expected"
         }
         if ($Kind -ne 'opener') {

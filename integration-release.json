@@ -1,8 +1,10 @@
 {
   "schemaVersion": 1,
-  "version": "102",
+  "version": "1",
   "status": "released",
   "changes": [
+    "V01: PDFs de orientacoes em pasta SharePoint sincronizada individual por conta e PC, com verificacao de propriedade e integridade.",
+    "Reinicia numeracao dos pacotes em 1 com geracao independente para atualizar instalacoes antigas 102 sem tratar como downgrade.",
     "Excel: desativa comunicacao de impressao na instancia dedicada, usa visualizacao normal e reutiliza status da mesma revisao sem reabrir a planilha.",
     "ADV: consulta Localizar antes de exigir a tabela de trabalhos, corrigindo a aba que abre somente com filtros e preservando a conferencia de duplicidade.",
     "Planilha: calcula edicoes em lote e reutiliza o status conferido depois de salvar, evitando uma abertura extra do Excel.",
@@ -20,5 +22,7 @@
     "Preserva verificacao de duplicidade, Motivo de Retrabalho vazio e confirmacao antes do cadastro no app."
   ],
   "adminAccessEnabled": true,
-  "displayVersion": "V02"
+  "displayVersion": "V01",
+  "generation": 1,
+  "appDisplayVersion": "V02"
 }

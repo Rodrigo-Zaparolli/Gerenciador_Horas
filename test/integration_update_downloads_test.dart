@@ -11,6 +11,21 @@ Map<String, dynamic> metadata(String version) => {
     };
 
 void main() {
+  test(
+      'new package 1 generation updates old 102; generation prevents downgrades',
+      () {
+    final release =
+        IntegrationDownloads.fromJson({...metadata('1'), 'generation': 1})!;
+    expect(release.isNewerThanInstalled('beta-pilot-102'), true);
+    expect(release.isNewerThanInstalled('beta-pilot-1'), true);
+    expect(release.isNewerThanInstalled('beta-pilot-1', installedGeneration: 1),
+        false);
+    expect(release.isNewerThanInstalled('beta-pilot-2', installedGeneration: 1),
+        false);
+    expect(release.isNewerThanInstalled(null), false);
+    expect(release.isNewerThanInstalled('1', installedGeneration: 2), false);
+    expect(release.releaseKey, '1:1');
+  });
   test('display label accepts V01, V02 and revisions like V01R1 only', () {
     for (final label in ['V01', 'V02', 'V01R1', 'V12R10', 'V000123R999']) {
       final parsed = IntegrationDownloads.fromJson(
@@ -19,7 +34,16 @@ void main() {
       expect(parsed?.version, '99');
     }
     for (final label in [
-      'V1', 'V01R', 'V01R1000', 'v01r1', 'V01R1 ', 'V01-R1', 'V01R1<b>', '', 'R1', 'V0000001'
+      'V1',
+      'V01R',
+      'V01R1000',
+      'v01r1',
+      'V01R1 ',
+      'V01-R1',
+      'V01R1<b>',
+      '',
+      'R1',
+      'V0000001'
     ]) {
       final parsed = IntegrationDownloads.fromJson(
           {...metadata('99'), 'displayVersion': label});

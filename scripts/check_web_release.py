@@ -40,6 +40,7 @@ if integration is not None:
             with ZipFile(root / 'downloads' / name) as archive:
                 identity = json.loads(archive.read('integration-release.json'))
                 assert identity['version'] == integration['version'], f'Mislabeled download: {name}'
+                assert identity.get('generation', 0) == integration.get('generation', 0), f'Mislabeled generation: {name}'
 print(f'LOCAL_RELEASE_OK: {release} SHA256={digest}')
 if args.public:
     import requests

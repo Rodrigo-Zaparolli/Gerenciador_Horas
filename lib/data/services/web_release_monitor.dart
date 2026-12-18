@@ -130,7 +130,9 @@ class _WebReleaseMonitorState extends State<WebReleaseMonitor> {
           release != currentRelease &&
           release != _dismissed;
       String? nativeVersion;
-      if (integration != null && integration.version != _dismissedIntegration) {
+      var nativeGeneration = 0;
+      if (integration != null &&
+          integration.releaseKey != _dismissedIntegration) {
         try {
           if (widget.installedIntegrationLoader != null) {
             nativeVersion = await widget.installedIntegrationLoader!();
@@ -141,9 +143,13 @@ class _WebReleaseMonitorState extends State<WebReleaseMonitor> {
             if (health['status'] == 200 &&
                 data is Map &&
                 data['service'] == 'gerenciador-horas-edesk' &&
-                data['mode'] == 'local' &&
+                const ['local', 'files-only', 'central']
+                    .contains(data['mode']) &&
                 data['busy'] != true) {
               nativeVersion = data['integrationPackageVersion']?.toString();
+              if (data['integrationPackageGeneration'] is int) {
+                nativeGeneration = data['integrationPackageGeneration'] as int;
+              }
             }
           }
         } catch (_) {
@@ -154,8 +160,9 @@ class _WebReleaseMonitorState extends State<WebReleaseMonitor> {
           RegExp(r'(\d+)$').firstMatch(nativeVersion ?? '')?.group(1) ?? '');
       final nativeUpdate = integration != null &&
           nativeNumber != null &&
-          nativeNumber < int.parse(integration.version) &&
-          integration.version != _dismissedIntegration;
+          integration.isNewerThanInstalled(nativeVersion,
+              installedGeneration: nativeGeneration) &&
+          integration.releaseKey != _dismissedIntegration;
       if ((!webUpdate && !nativeUpdate) || !mounted) return;
       if (EdeskActivity.active != 0 ||
           ModalRoute.of(context)?.isCurrent != true) {
@@ -217,7 +224,7 @@ class _WebReleaseMonitorState extends State<WebReleaseMonitor> {
                 ],
               ));
       if (!mounted) return;
-      if (nativeUpdate) _dismissedIntegration = integration.version;
+      if (nativeUpdate) _dismissedIntegration = integration.releaseKey;
       if (webUpdate && update == true && EdeskActivity.active == 0) {
         (widget.reload ?? reloadApp)();
       } else {

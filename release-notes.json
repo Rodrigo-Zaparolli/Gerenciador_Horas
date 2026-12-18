@@ -1,5 +1,8 @@
 {
   "changes": [
+    "Orientacoes: cada usuario configura sua propria pasta SharePoint sincronizada pelo OneDrive, sem Firebase Storage.",
+    "Integracao local V01, pacote 1: indicador ao lado do logo mostra a versao realmente ativa.",
+    "Atualizacao reconhece a nova serie de pacotes mesmo em computadores com a antiga numeracao 102.",
     "Orientações: lista lateral e painel de conteúdo com busca sem acentos, filtros, categorias e fixação.",
     "Anexos PDF de até 10 MB com visualização, paginação do navegador, download e abertura em nova aba.",
     "Edição preserva textos e imagens existentes; exclusão com confirmação e opção Desfazer.",

@@ -59,6 +59,17 @@ class IntegrationReleaseTest(unittest.TestCase):
         with self.assertRaises(FileExistsError): destination('complete', self.root / 'out', self.root)
         self.assertEqual(target.read_bytes(), b'preserve this existing package')
 
+    def test_old_package_one_cannot_impersonate_the_new_generation(self):
+        metadata = self.metadata(version='1', generation=1)
+        path = self.root / package_name('opener', self.root)
+        for generation, expected in [(None, False), (0, False), (1, True)]:
+            inside = {key: value for key, value in metadata.items() if key != 'generation'}
+            if generation is not None: inside['generation'] = generation
+            with ZipFile(path, 'w') as archive:
+                archive.writestr('integration-release.json', json.dumps(inside))
+            result = self.ps("$r=Get-IntegrationRelease -Root '" + str(self.root).replace("'", "''") + "'; Test-IntegrationPackage -Path '" + str(path).replace("'", "''") + "' -Release $r -Kind opener")
+            self.assertEqual(result.returncode == 0, expected, result.stderr)
+
     def test_code_update_includes_shared_runtime_modules(self):
         import package_edesk_update
         files = package_edesk_update.FILES

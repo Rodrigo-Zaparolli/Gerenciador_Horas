@@ -2,6 +2,7 @@
 import json
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,9 @@ def prepare():
     hosting = config['hosting']
     hosting = hosting[0] if isinstance(hosting, list) else hosting
     redirects = hosting.setdefault('redirects', [])
+    current_paths = {f'/downloads/{prefix}{version}.zip' for prefix in (
+        'integracao-edesk-completa-windows-v', 'abertura-local-windows-v', 'atualizacao-integracao-completa-')}
+    redirects[:] = [item for item in redirects if item.get('source') not in current_paths]
     # Older redirects must point to the current installer too; otherwise an
     # existing v2/v55 redirect can lead back to an archived download.
     for item in redirects:
@@ -48,7 +52,11 @@ def prepare():
         if source not in known:
             redirects.append({'source': source, 'destination': '/downloads/' + match[1] + version + '.zip', 'type': 302})
             known.add(source)
-        shutil.move(str(package), str(archive / package.name))
+        target = archive / package.name
+        if target.exists():
+            target = archive / uuid.uuid4().hex / package.name
+            target.parent.mkdir()
+        shutil.move(str(package), str(target))
         count += 1
     config_path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
     print(f'OBSOLETE_BUILD_INSTALLERS_ARCHIVED: {count}; current version {version}')

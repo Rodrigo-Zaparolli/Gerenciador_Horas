@@ -6,6 +6,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerenciador_horas/features/orientations/orientacao_screen.dart';
 import 'package:gerenciador_horas/features/orientations/orientation_document.dart';
 import 'package:gerenciador_horas/features/orientations/orientation_repository.dart';
+import 'package:gerenciador_horas/features/orientations/orientation_destination.dart';
+
+class DestinationMemoryOrientations extends MemoryOrientations
+    implements OrientationDestinationRepository {
+  OrientationDestination? destination;
+  var calls = 0;
+  @override
+  Future<OrientationDestination?> loadDestination() async => destination;
+  @override
+  Future<OrientationDestination?> configureDestination(String url) async {
+    calls++;
+    return destination = OrientationDestination(
+        folderId: 'a' * 32,
+        sharepointUrl: canonicalOrientationSharePointUrl(url));
+  }
+
+  @override
+  Future<bool> bindPdfDestination(OrientationPdf pdf) async => false;
+}
 
 class MemoryOrientations implements OrientationRepository {
   final removedFiles = <String>[];
@@ -90,6 +109,45 @@ Future<void> start(WidgetTester tester, MemoryOrientations repo,
 }
 
 void main() {
+  testWidgets(
+      'individual destination validates link and can be configured inside an editing draft',
+      (tester) async {
+    final repo = DestinationMemoryOrientations();
+    await start(tester, repo);
+    await tester.tap(find.text('Pasta dos PDFs'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('orientation-sharepoint-url')),
+        'https://example.test');
+    await tester.tap(find.text('Selecionar pasta sincronizada e salvar'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, 0);
+    expect(find.text('Informe o link HTTPS da sua pasta no SharePoint.'),
+        findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('orientation-sharepoint-url')),
+        'https://example.sharepoint.com/sites/mine');
+    await tester.tap(find.text('Selecionar pasta sincronizada e salvar'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, 1);
+    expect(repo.destination!.sharepointUrl,
+        'https://example.sharepoint.com/sites/mine');
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Título'), 'Rascunho preservado');
+    await tester.tap(find.text('Pasta dos PDFs').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orientation-sharepoint-url')),
+        findsOneWidget);
+    await tester.tap(find.text('Cancelar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Rascunho preservado'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancelar').last);
+    await tester.tap(find.text('Cancelar').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
       'multiple PDFs save references; cancel preserves removed file; saving removes it',
       (tester) async {

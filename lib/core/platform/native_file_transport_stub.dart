@@ -18,7 +18,9 @@ Future<Map<String, dynamic>> nativeFileRequest(
                   'action': args['action'],
                   'reference': args['reference'],
                   'name': args['name'],
-                  'range': args['range']
+                  'range': args['range'],
+                  if (args['documentData'] != null)
+                    'documentData': args['documentData']
                 })))
         .timeout(Duration(seconds: health ? 5 : 600));
     return {

@@ -4,20 +4,21 @@ A página usa os componentes Flutter e o tema atual do aplicativo. No desktop a 
 
 ## Dados e compatibilidade
 
-O upload exige um bucket Firebase Storage provisionado e regras de acesso publicadas para o proprietário. O endereço em `firebase_options.dart` sozinho não cria o bucket. A ativação do Storage exige plano Blaze e uma conta de faturamento; essa alteração precisa de autorização explícita do responsável. A prévia e os testes em memória não validam essa infraestrutura. Na conferência de 18/12/2026, o projeto estava sem bucket e com faturamento desabilitado; a ativação ficou pendente de decisão do responsável.
+Novos PDFs usam a integração local V01 e uma pasta SharePoint sincronizada pelo OneDrive. Não dependem de ativação do Firebase Storage ou mudança de faturamento. Cada conta informa seu próprio destino em **Pasta dos PDFs**; cada computador precisa autorizar sua cópia sincronizada. O aplicativo não cria uma sessão Microsoft nem confirma a sincronização na nuvem: o OneDrive deve estar configurado e sincronizando.
 
 - Os documentos continuam em `users/{uid}/orientacoes` no Firestore. Texto e imagens antigas mantêm seu formato; campos antigos adicionais também são preservados ao editar.
 - Campos novos: `category`, `pinned`, `updatedAt` e `pdfs`. Ausência desses campos significa categoria Geral, sem fixação, data anterior desconhecida e lista vazia de PDFs.
-- Cada PDF guarda `name`, `size`, `reference` e, opcionalmente, `pages`. Não são gravados bytes nem base64 de PDF no documento ou no armazenamento local.
-- Os PDFs usam o serviço Firebase Storage existente, no namespace `users/{uid}/projects/__orientation__{id}/files/`. Essa escolha reutiliza a autenticação, as regras por proprietário e os métodos de upload/download existentes, sem criar outro bucket ou dependência.
-- O limite de PDF é `orientationPdfMaxBytes`, em `orientation_document.dart` (10 MB). O cliente valida extensão, MIME recebido e assinatura `%PDF-`; o upload fixa `application/pdf` nos metadados.
+- Cada PDF guarda `name`, `size`, `reference`, `sharepointUrl`, `sha256` e, opcionalmente, `pages`. Não são gravados bytes nem base64 de PDF no Firestore ou localStorage. Base64 é usado apenas no transporte temporário entre navegador e integração local.
+- O destino lógico fica em `users/{uid}/configuracoes/orientation_storage`. O caminho absoluto fica somente no cadastro local por UID/computador. Links de compartilhamento são normalizados para não guardar tokens de compartilhamento.
+- A integração grava dentro de `Orientacoes/<conta>/<destino>/<orientacao>/` na pasta selecionada, com nomes de arquivo únicos. Outro usuário não herda esse destino. Em outro PC, autorize a mesma pasta sincronizada; o caminho absoluto pode ser diferente. Alterar o destino não move anexos anteriores; um PDF antigo pode ser vinculado ao destino original pelo botão no estado de erro do painel.
+- O limite de PDF é `orientationPdfMaxBytes`, em `orientation_document.dart` (10 MB), e também é aplicado pelo servidor local. Ambos conferem o formato; leitura e exclusão conferem o hash. Junções, atalhos e caminhos fora da pasta autorizada são recusados. PDFs legados com referência Firebase Storage continuam usando o leitor anterior.
 - Imagens novas continuam no formato legado. Para evitar exceder o limite de 1 MiB do Firestore, cada imagem pode ter até 700 KB e o documento tem uma verificação conservadora antes de salvar. Imagens antigas não são removidas automaticamente.
 
 ## Segurança das alterações
 
 A edição usa uma cópia: cancelar não altera o documento original. PDFs anexados e ainda não salvos são removidos ao cancelar. Remover um PDF existente só apaga o arquivo depois que a orientação foi salva. Durante o envio/salvamento, o fechamento fica bloqueado.
 
-Excluir exige confirmação e oferece **Desfazer** por oito segundos. Os arquivos são preservados durante essa janela e apagados depois, se não houve Desfazer. Uma falha de limpeza de arquivo é registrada no diagnóstico e pode deixar um arquivo sem referência no bucket; não deve invalidar o documento nem apagar um anexo antes de confirmar a alteração.
+Excluir exige confirmação e oferece **Desfazer** por oito segundos. Os arquivos são preservados durante essa janela e apagados depois, se não houve Desfazer. Uma falha de limpeza de arquivo é registrada no diagnóstico e pode deixar um arquivo sem referência na pasta; não deve invalidar o documento nem apagar um anexo antes de confirmar a alteração.
 
 ## Visualizador
 
@@ -28,6 +29,7 @@ O total de páginas não é extraído para os metadados: o navegador mostra a co
 ## Teste manual
 
 1. Abra Orientações com dados antigos. Confira texto e imagens, seleção inicial e ausência de IDs nos itens.
+   Em **Pasta dos PDFs**, informe o link da sua pasta e escolha a cópia sincronizada neste PC. Repita com outra conta e confira que cada uma tem sua própria configuração.
 2. Crie uma orientação com título, categoria, texto, imagem e dois PDFs. Use tanto Escolher arquivos quanto arrastar e soltar. Salve e recarregue a página.
 3. Abra a aba PDFs, alterne arquivos, navegue entre páginas, baixe e abra em nova aba. Crie também uma orientação contendo somente PDF e confira que essa aba abre automaticamente.
 4. Tente anexar um PDF acima de 10 MB e um arquivo inválido com extensão PDF. Confira as mensagens sem perder o restante do rascunho.
@@ -46,3 +48,5 @@ flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run -t
 ```
 
 Os testes usam um repositório em memória e arquivos fictícios, sem gravar dados reais no Firebase. A prévia isolada pode ser compilada e servida localmente; o script de navegador inicia e encerra seu próprio servidor, usa o Chromium portátil já presente no projeto e salva capturas em `output/orientations-preview/`.
+
+O transporte SharePoint também é testado pelo navegador, JavaScript real e servidor Flask, gravando e lendo PDFs em pastas temporárias. Os testes verificam bloqueio entre contas e reautorização em outro PC. Não utilizam credenciais Microsoft nem alteram arquivos reais da empresa.

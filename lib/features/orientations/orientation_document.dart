@@ -17,21 +17,29 @@ class OrientationPdf {
       {required this.name,
       required this.reference,
       required this.size,
-      this.pages});
+      this.pages,
+      this.sharepointUrl,
+      this.sha256});
   final String name, reference;
   final int size;
   final int? pages;
+  final String? sharepointUrl, sha256;
+  bool get isSharePoint => Uri.tryParse(reference)?.scheme == 'sharepoint-pdf';
   Map<String, dynamic> toJson() => {
         'name': name,
         'reference': reference,
         'size': size,
-        if (pages != null) 'pages': pages
+        if (pages != null) 'pages': pages,
+        if (sharepointUrl != null) 'sharepointUrl': sharepointUrl,
+        if (sha256 != null) 'sha256': sha256,
       };
   factory OrientationPdf.fromJson(Map<String, dynamic> data) => OrientationPdf(
       name: data['name'] as String? ?? 'Documento.pdf',
       reference: data['reference'] as String? ?? '',
       size: (data['size'] as num?)?.toInt() ?? 0,
-      pages: (data['pages'] as num?)?.toInt());
+      pages: (data['pages'] as num?)?.toInt(),
+      sharepointUrl: data['sharepointUrl'] as String?,
+      sha256: data['sha256'] as String?);
 }
 
 class OrientationDocument {

@@ -10,6 +10,8 @@ import 'orientation_content.dart';
 import 'orientation_document.dart';
 import 'orientation_file_error.dart';
 import 'orientation_repository.dart';
+import 'orientation_destination.dart';
+import 'orientation_destination_dialog.dart';
 
 class OrientacaoScreen extends StatefulWidget {
   const OrientacaoScreen(
@@ -268,6 +270,14 @@ class _OrientacaoScreenState extends State<OrientacaoScreen> {
               onPressed: busy ? null : () => edit(),
               icon: const Icon(Icons.add),
               label: const Text('Nova orientação')),
+          if (repository is OrientationDestinationRepository)
+            OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => showOrientationDestination(context,
+                        repository as OrientationDestinationRepository),
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Pasta dos PDFs')),
         ]));
   }
 
@@ -687,9 +697,31 @@ class _PdfPanelState extends State<_PdfPanel> {
                   return Center(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Text('Não foi possível carregar o PDF.'),
+                    Text(orientationFileError(snapshot.error!, pdf.name)),
                     TextButton(
                         onPressed: () => setState(read),
-                        child: const Text('Tentar novamente'))
+                        child: const Text('Tentar novamente')),
+                    if (pdf.isSharePoint &&
+                        widget.repository is OrientationDestinationRepository)
+                      TextButton.icon(
+                          icon: const Icon(Icons.folder_open),
+                          label:
+                              const Text('Vincular pasta deste PDF neste PC'),
+                          onPressed: () async {
+                            try {
+                              final bound = await (widget.repository
+                                      as OrientationDestinationRepository)
+                                  .bindPdfDestination(pdf);
+                              if (bound && mounted) setState(read);
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                        content: Text(orientationFileError(
+                                            e, pdf.name))));
+                              }
+                            }
+                          }),
                   ]));
                 }
                 if (snapshot.connectionState != ConnectionState.done ||
@@ -901,6 +933,24 @@ class _OrientationEditorState extends State<_OrientationEditor> {
                                 label: Text(pending > 0
                                     ? 'Anexando arquivos...'
                                     : 'Escolher arquivos'))),
+                        if (widget.repository
+                            is OrientationDestinationRepository)
+                          Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                  icon: const Icon(Icons.folder_open),
+                                  label: const Text('Pasta dos PDFs'),
+                                  onPressed: saving || pending > 0
+                                      ? null
+                                      : () async {
+                                          await showOrientationDestination(
+                                              context,
+                                              widget.repository
+                                                  as OrientationDestinationRepository);
+                                          if (mounted) {
+                                            setState(() => error = null);
+                                          }
+                                        })),
                         if (draft.pdfs.isNotEmpty)
                           ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 110),

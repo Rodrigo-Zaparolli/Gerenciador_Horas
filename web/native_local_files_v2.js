@@ -1,5 +1,5 @@
 (() => {
-  window.nativeLocalFilesBridgeVersion = 'workbook-documents-12';
+  window.nativeLocalFilesBridgeVersion = 'sharepoint-orientations-13';
   const permissionMessage = 'O navegador bloqueou o acesso a este computador. Clique no ícone ao lado do endereço do site, abra as permissões e permita o acesso à rede local ou a este dispositivo. Depois clique novamente na pasta ou planilha.';
   async function permissionState() {
     for (const name of ['loopback-network', 'local-network-access']) {
@@ -10,7 +10,7 @@
   }
   const performRequest = async raw => {
     const args = JSON.parse(raw), health = args.action === 'health';
-    if (!['health', 'authorize', 'pick-file', 'pick-folder', 'create-folder', 'open', 'read', 'preview', 'excel-editor-read', 'excel-editor-write', 'excel-editor-preview','excel-editor-sheets', 'project-move-prepare', 'project-move-commit','project-document'].includes(args.action))
+    if (!['health', 'authorize', 'pick-file', 'pick-folder', 'create-folder', 'open', 'read', 'preview', 'excel-editor-read', 'excel-editor-write', 'excel-editor-preview','excel-editor-sheets', 'project-move-prepare', 'project-move-commit','project-document', 'orientation-folder', 'orientation-status', 'orientation-upload', 'orientation-read', 'orientation-delete'].includes(args.action))
       return JSON.stringify({error:'invalid', message:'Ação local inválida.'});
     const permission = await permissionState();
     if (permission === 'denied') return JSON.stringify({error:'permission', message:permissionMessage});

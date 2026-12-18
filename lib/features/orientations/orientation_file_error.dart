@@ -1,7 +1,11 @@
 import 'package:firebase_core/firebase_core.dart';
+import '../../data/services/native_local_files_service.dart';
+import 'orientation_destination.dart';
 
 String orientationFileError(Object error, String name) {
   if (error is FormatException) return error.message;
+  if (error is OrientationDestinationException) return error.message;
+  if (error is NativeFilesException) return error.message;
   if (error is FirebaseException) {
     switch (error.code) {
       case 'bucket-not-found':

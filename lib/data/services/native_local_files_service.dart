@@ -62,23 +62,50 @@ class NativeLocalFiles {
       bool updateImplantation = false,
       List<Map<String, dynamic>>? changes}) async {
     final access = AccountAccessController.instance;
-    final module =
-        action.startsWith('project-move') || action == 'create-folder'
+    final module = action.startsWith('orientation-')
+        ? 'orientations'
+        : action.startsWith('project-move') || action == 'create-folder'
             ? 'projects'
             : 'spreadsheets';
     final writing = {
       'excel-editor-write',
       'project-move-commit',
       'create-folder',
-      'link-candidate'
+      'link-candidate',
+      'orientation-upload',
+      'orientation-delete'
     }.contains(action);
-    if (!access.allows(module, write: writing))
+    if (!access.allows(module, write: writing)) {
       throw const NativeFilesException(
           'Operacao de arquivos nao liberada para sua conta.');
+    }
     final user = FirebaseAuth.instance.currentUser;
     final token = await user?.getIdToken();
     if (token == null) {
       throw const NativeFilesException('Entre novamente na sua conta.');
+    }
+    if (action.startsWith('orientation-')) {
+      final health =
+          await nativeFileRequest({'action': 'health', 'interactive': true});
+      if (FirebaseAuth.instance.currentUser?.uid != user!.uid) {
+        throw const NativeFilesException(
+            'A conta mudou. Abra as orientações novamente.');
+      }
+      if (health['error'] != null) {
+        throw NativeFilesException(
+            health['message']?.toString() ??
+                'Inicie a integração local para acessar os PDFs.',
+            code: health['error']?.toString());
+      }
+      final data = health['data'];
+      if (health['status'] != 200 ||
+          data is! Map ||
+          data['nativeActions'] is! List ||
+          !(data['nativeActions'] as List).contains(action)) {
+        throw const NativeFilesException(
+            'Atualize e reinicie a integração local V01 (pacote 1) para usar sua pasta do SharePoint nas orientações.',
+            code: 'update');
+      }
     }
     if (requiresLegacyProjectRecovery(reference, projectId)) {
       final health =
